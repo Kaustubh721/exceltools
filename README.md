@@ -12,11 +12,11 @@ PWA. Built for accountants and finance teams, not engineers.
 
 ## Live app
 
-- **App:** https://kaustubhkokadwar721-alt.github.io/exceltools/
+- **App:** https://kaustubh721.github.io/exceltools/
 - **WASM capability spike:**
-  https://kaustubhkokadwar721-alt.github.io/exceltools/spike/wasm-spike.html
+  https://kaustubh721.github.io/exceltools/spike/wasm-spike.html
   (also runnable without Pages via githack:
-  https://raw.githack.com/kaustubhkokadwar721-alt/exceltools/main/spike/wasm-spike.html)
+  https://raw.githack.com/Kaustubh721/exceltools/main/spike/wasm-spike.html)
 
 The suite depends on WebAssembly, Web Workers, service workers and the File API
 being allowed on the target machine. The spike is a self-contained probe that
