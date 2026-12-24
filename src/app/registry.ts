@@ -32,7 +32,7 @@ export const TOOLS: ToolDef[] = [
       'Choose an output format: CSV, TSV, JSON, Markdown, HTML or Excel.',
       'Select Convert & download — the file is saved to this device.',
     ],
-    helpNote: 'Text formats keep values only — formulas, cell formatting and extra sheets are not preserved.',
+    helpNote: 'Text formats keep values only — formulas, cell formatting and extra sheets are not preserved. Dates are written as 2025-04-01, so day and month cannot be confused.',
     mount: async (root) => (await import('../tools/converter')).mountConverter(root),
   },
   {
@@ -87,16 +87,17 @@ export const TOOLS: ToolDef[] = [
   {
     id: 'compare',
     title: 'Compare',
-    blurb: 'Diff two spreadsheets on a key column.',
+    blurb: 'Diff two spreadsheets on one or more key columns.',
     icon: '⇌',
     tier: 'light',
     status: 'ready',
     help: [
       'Add File A (baseline) and File B (compared).',
-      'Pick a key column in each — rows are matched on this value.',
+      'Pick the key column in each file. Rows are matched on its value. If one column does not identify a row, add another, such as a line number.',
+      'Set an allowed difference for rounding. Turn on Loose keys or Loose text to ignore capitals and extra spaces.',
       'Select Compare to see only-in-A, only-in-B, changed and unchanged rows, then download the diff.',
     ],
-    helpNote: 'If values have stray spaces or case differences, clean both files first so keys match.',
+    helpNote: 'Every row of both files is counted once. When a key is on several rows, the rows most alike are compared with each other.',
     mount: async (root) => (await import('../tools/compare')).mountCompare(root),
   },
   {
@@ -128,6 +129,22 @@ export const TOOLS: ToolDef[] = [
     ],
     helpNote: 'Key matching ignores surrounding spaces and case, so "Acme" and "acme " count as the same. Excel output keeps the formatting of .xlsx files; formulas become values.',
     mount: async (root) => (await import('../tools/dedupe')).mountDedupe(root),
+  },
+  {
+    id: 'recipe',
+    title: 'Recipes',
+    blurb: 'Set up a monthly job once, then run it again on new files.',
+    icon: '↻',
+    tier: 'light',
+    status: 'ready',
+    help: [
+      'Add the files for one month. Untick any sheet that is not wanted.',
+      'Switch on the steps you need: clean, remove duplicates, split. They always run in the order shown.',
+      'Select Run & download, and read the Checks panel. Then give the recipe a name and save it.',
+      'Next month, choose Use on the saved recipe and add the new files. If the columns have changed, you are told which ones before you run it.',
+    ],
+    helpNote: 'A recipe is kept in this browser on this computer. It holds settings and column names, never your rows. Custom grouping also keeps the values you gave a file name to. Clearing browser data deletes saved recipes.',
+    mount: async (root) => (await import('../tools/recipe')).mountRecipe(root),
   },
   {
     id: 'query',

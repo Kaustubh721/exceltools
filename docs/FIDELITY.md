@@ -2,14 +2,14 @@
 
 What survives a round-trip through ExcelTools, and what does not.
 
-**Split, Merge, Clean, Dedupe and Convert (to Excel)** keep the formatting of
+**Split, Merge, Clean, Dedupe, Recipes and Convert (to Excel)** keep the formatting of
 `.xlsx` and `.xlsm` files. They copy the original cells out of the source file
 (`src/core/styled.ts`). **Compare, Query, Pivot, Python and PDF tables** build
 new reports, so their output is plain values.
 
 ## Preserved everywhere
 
-- Cell **values** (text, numbers, booleans, dates as read) and row order.
+- Cell **values** (text, numbers, booleans, dates) and row order.
 - **Native Excel Tables (ListObjects)** on *read*: their name, exact range and
   declared column names (Query and Convert).
 
@@ -26,6 +26,23 @@ new reports, so their output is plain values.
 
 When rows are stacked from several files, each row keeps the look of its own
 file. Column widths, frozen panes and page setup come from the first file.
+
+## Dates, figures and codes
+
+- An Excel date is carried through the app as `2025-04-01`, or
+  `2025-04-01 18:30:00` with a time. It is written back to Excel as a real date.
+  Text formats and file names use the same form, so day and month cannot be
+  confused.
+- In a CSV or TSV, a date is kept exactly as it was typed. `03-04-2025` could be
+  April or March, so the app does not choose.
+- A CSV value becomes a number only when nothing is lost. `00123` stays a code,
+  and a number of 16 digits or more stays text.
+
+## Title rows
+
+Rows above the header, such as a company name, are not data. The app looks for
+the header row and the user can change it. Split, Clean and Dedupe keep the title
+rows in formatted output. Stacked files (Merge, Recipes) start at the header.
 
 ## Not preserved (known limits)
 

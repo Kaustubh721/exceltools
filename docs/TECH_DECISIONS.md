@@ -263,6 +263,26 @@ The source `File` is read again at export instead of being held in memory. If it
 was changed on disk in the meantime, the browser refuses the read and the user
 is asked to add it again.
 
+## Decision 16 — finished files are opened again and checked
+
+After each download the app reopens the output file, counts its rows, totals its
+columns and compares them with the input (`src/core/evidence.ts`,
+`src/core/measurefile.ts`). Checking the data in memory would only prove that the
+app agrees with itself. The result is shown on screen, with SHA-256 fingerprints
+of the files, and can be copied as text. It is never added to the output file.
+Outputs over 40 MB, Markdown and HTML are not reopened, and the panel says so.
+
+These checks catch lost rows and changed amounts. They do not prove that the
+right column or rule was chosen.
+
+## Decision 17 — recipes have a fixed order
+
+A recipe always runs clean, stack, remove duplicates, split. A free-form recorder
+across tools was considered. It would need every tool to describe its settings in
+a common form, and it would let a user save an order that gives a wrong answer,
+such as removing duplicates before the spaces are trimmed. Columns are saved by
+name, so a moved column does not break a recipe and a missing one stops it.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

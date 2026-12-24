@@ -6,8 +6,8 @@ user's machine. Deployable as static files, an offline zip, or an installable
 PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
-> security, performance, fidelity — only the real-PC pilot remains). Nine tools
-> live, plus native Excel Table import. 230 unit + 66 E2E tests in CI.
+> security, performance, fidelity — only the real-PC pilot remains). Eleven tools
+> live, plus native Excel Table import. 274 unit + 75 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -39,16 +39,22 @@ fails if any request leaves the origin ([`docs/SECURITY.md`](docs/SECURITY.md)).
 | **PDF tables** | Pull tables out of PDFs (bank statements, ERP prints, portal downloads) → merged into one sheet or one per table. Reads password-protected files; reports scanned pages instead of guessing at them |
 | **Merge** | Combine files — stack rows (aligned by column name) or keep each as a sheet |
 | **Split** | Break a sheet into many files → one `.zip`, or into many sheets of one workbook. Five modes: column value, row count, one file per sheet, a key derived from *part* of a value (text after a character, fixed-length prefix, or regex), or a custom value → file grouping |
-| **Compare** | Diff two sheets on a key column: added / removed / changed / unchanged |
+| **Compare** | Diff two sheets on one or more key columns: added / removed / changed / unchanged. Optional rounding allowance and loose matching of capitals and spaces. Every row of both files is counted once |
 | **Clean** | Trim, collapse spaces, fix case, numbers-from-text (Indian grouping, accounting negatives, ERP trailing minus, currency marks — unreadable figures are counted and shown), drop blank rows/cols |
 | **Dedupe** | Remove duplicate rows by chosen key columns, keeping first or last |
+| **Recipes** | Set up clean → stack → remove duplicates → split once, save it, and run it on next month's files. Warns when the columns have changed |
 | **Query (SQL)** | *(SQL engine)* Stage, rename and register sheets/tables, then run SQL — joins, filters, aggregation |
 | **Python notebook** | *(Python engine)* Notebook cells in the browser — pandas, matplotlib charts, `.ipynb` save/load, no Python install. Built for people who don't write Python: see below |
 | **Pivot** | *(SQL engine)* Group-by + aggregate summaries (Sum/Avg/Count/Min/Max) |
 
-Merge, Split, Clean, Dedupe and Convert **keep the source formatting** when an
+Merge, Split, Clean, Dedupe, Recipes and Convert **keep the source formatting** when an
 `.xlsx` file goes out as Excel. Formulas become values. Details and limits:
 [`docs/FIDELITY.md`](docs/FIDELITY.md).
+
+Every tool finds the **header row**, even under report titles, and lets you change
+it. After a download from the light tools, a **Checks** panel reopens the file and
+shows that rows and totals agree with the input. It is on screen only and is never
+added to your files.
 
 ### Query workflow (built for non-engineers)
 
@@ -163,7 +169,7 @@ Match the engine to the tool — nothing heavy is paid for until it is used:
 
 | Tier | Tools | Engine | Loaded |
 |------|-------|--------|--------|
-| **Light** | convert, merge, split, clean, dedupe, compare | SheetJS (`xlsx`) | up front (small) |
+| **Light** | convert, merge, split, clean, dedupe, compare, recipes | SheetJS (`xlsx`) | up front (small) |
 | **PDF** | pdf tables | pdf.js (`pdfjs-dist`), worker bundled same-origin | lazily on first use, then cached offline |
 | **SQL engine** | query, pivot | DuckDB-WASM | lazily on first use, then cached offline |
 | **Python engine** | python notebook | Pyodide (Python 3.14 + pandas + matplotlib) | lazily on first use, then cached offline |
@@ -189,9 +195,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **230 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **274 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **66 E2E tests**
+  error translation, draft storage and syntax highlighting — and **75 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -206,9 +212,8 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
   with a severity, what was fixed, and what is still open.
 - **Approval pack for a reviewing partner and an IT administrator** —
   [`docs/SECURITY-APPROVAL.md`](docs/SECURITY-APPROVAL.md): plain-English risk
-  register, checks anyone can run in fifteen minutes without reading code, and a
-  disclosed open issue (the `xlsx` advisories, with the one command that closes
-  them).
+  register, checks anyone can run in fifteen minutes without reading code, and
+  what is still open.
 
 ## Develop
 
@@ -217,8 +222,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 230 unit tests (Vitest)
-npm run test:e2e   # 66 E2E tests (Playwright, against the production build)
+npm run test       # 274 unit tests (Vitest)
+npm run test:e2e   # 75 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```
@@ -242,7 +247,7 @@ Warm "register" theme. The shell is **exactly one viewport tall and never
 scrolls**: a slim app bar (brand, tool switcher, file context, status, privacy
 badge, help), a **Your data** panel on the left, and one working surface — each
 scrolling inside itself. Density follows viewport *height*, so a short laptop
-panel tightens up without anyone configuring it. The nine tools live behind the
+panel tightens up without anyone configuring it. The eleven tools live behind the
 switcher, which lists them all with descriptions; a Playwright test asserts that
 no tool pushes its first control below the fold at 1366×768. Typography pairs
 **Newsreader** (serif display), **Instrument Sans** (interface) and **Spline

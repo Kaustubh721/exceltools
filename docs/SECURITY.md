@@ -65,7 +65,7 @@ with the relaxation. Accepted deliberately, with these boundaries:
   profile on this machine; `connect-src 'self'` makes leaving impossible.
 - **No spreadsheet file is persisted.** Uploaded files live only in memory for
   the duration of a task, in every tool.
-- **One exception, by design: the Python notebook draft.** So that a crashed
+- **Two things are kept, by design. First, the Python notebook draft.** So that a crashed
   tab or a closed window doesn't destroy an hour of work, the notebook keeps a
   copy of *itself* — cell code, notes, and printed/tabular results — under the
   `localStorage` key `exceltools.notebook.draft.v1` (`src/core/nbstore.ts`).
@@ -77,7 +77,14 @@ with the relaxation. Accepted deliberately, with these boundaries:
     writes. Recommended on shared or kiosk machines.
   - **Clear it** at any time with *Discard* on the restore banner, or by
     clearing site data in the browser.
-  - No other tool writes to `localStorage`, `sessionStorage`, IndexedDB, or
+- **Second, the recipes a user chooses to save.** Nothing is written until
+  *Save recipe* is pressed. The `localStorage` key `exceltools.recipes.v1`
+  (`src/core/recipe.ts`) holds the recipe's name, its settings and the column
+  names of the files. It holds no rows. **One case does hold cell values:** with
+  the *Custom grouping* split, the values that were given a file name, such as
+  vendor names, are part of the settings. The app says so on the screen.
+  - **Clear it** with the ✕ beside the recipe, or by clearing site data.
+  - Nothing else writes to `localStorage`, `sessionStorage`, IndexedDB, or
     cookies, and nothing writes a cookie at all.
 - The service worker (Workbox, `vite.config.ts`) caches **only application assets
   and the DuckDB engine** — never user files. Precache globs match app code,

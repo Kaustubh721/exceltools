@@ -34,7 +34,7 @@ async function readDownload(dl: import('@playwright/test').Download): Promise<Bu
 // anything. Regression guard — chrome creeps back one block at a time.
 test('every tool fits the screen on a 1366x768 laptop', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 648 });
-  for (const id of ['', 'convert', 'pdf', 'merge', 'split', 'compare', 'clean', 'dedupe', 'query', 'pivot', 'python']) {
+  for (const id of ['', 'convert', 'pdf', 'merge', 'split', 'compare', 'clean', 'dedupe', 'recipe', 'query', 'pivot', 'python']) {
     await page.goto(id ? `/#/tool/${id}` : '/#/');
     await page.waitForSelector('.app-shell');
     const m = await page.evaluate(() => ({
@@ -53,7 +53,7 @@ test('the tool switcher lists every tool with its description', async ({ page })
   await expect(page.locator('#switchmenu')).toBeHidden();
   await page.click('#switch');
   const items = page.locator('#switchmenu .switch-item');
-  await expect(items).toHaveCount(10);
+  await expect(items).toHaveCount(11);
   await expect(page.locator('#switchmenu .switch-item[data-id="python"] .switch-blurb')).toContainText('pandas');
   await expect(page.locator('#switchmenu .switch-item.active')).toContainText('Convert');
   await page.keyboard.press('Escape');
@@ -75,7 +75,7 @@ test('Convert: an HTML export cannot carry markup out of a cell', async ({ page 
   await page.goto('/#/tool/convert');
   await dropXlsx(page, '.dropzone', 'hostile.xlsx', HOSTILE);
   await page.waitForSelector('#content .config-bar');
-  await page.selectOption('#content .config-bar select >> nth=1', 'html');
+  await page.selectOption('#content .config-bar select >> nth=-1', 'html');
   const [dl] = await Promise.all([
     page.waitForEvent('download'),
     page.click('#content button:has-text("Convert & download")'),
@@ -114,7 +114,7 @@ test('Convert: xlsx → JSON', async ({ page }) => {
   await page.goto('/#/tool/convert');
   await dropXlsx(page, '.dropzone', 'jan.xlsx', JAN);
   await page.waitForSelector('.config-bar');
-  await page.selectOption('.config-bar select >> nth=1', 'json');
+  await page.selectOption('.config-bar select >> nth=-1', 'json');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Convert & download")')]);
   const json = JSON.parse((await readDownload(dl)).toString('utf8'));
   expect(json).toHaveLength(2);
@@ -137,7 +137,7 @@ test('Split: by column value → zip of parts', async ({ page }) => {
   await page.goto('/#/tool/split');
   await dropXlsx(page, '.dropzone', 'staff.xlsx', STAFF);
   await page.waitForSelector('.config-bar');
-  await page.selectOption('.mode-host select', '1'); // Dept
+  await page.selectOption('.mode-host select', 'Dept');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download")')]);
   const files = Object.keys(unzipSync(new Uint8Array(await readDownload(dl))));
   expect(files.sort()).toEqual(['Fin.xlsx', 'IT.xlsx', 'Ops.xlsx']);
@@ -178,7 +178,7 @@ test('Split: custom grouping sends chosen values to a shared file', async ({ pag
   await dropXlsx(page, '.dropzone', 'staff.xlsx', STAFF);
   await page.waitForSelector('.config-bar');
   await page.check('input[name="split-mode"][value="group"]');
-  await page.selectOption('.mode-host select >> nth=0', '1'); // Dept
+  await page.selectOption('.mode-host select >> nth=0', 'Dept');
   await page.waitForSelector('.group-row');
   // Values are listed commonest first, ties alphabetical: Fin, IT, Ops.
   const boxes = page.locator('.group-row .field-input');
@@ -310,7 +310,7 @@ test('Pivot: group-by aggregate on DuckDB', async ({ page }) => {
   await dropXlsx(page, '.dropzone', 'staff.xlsx', STAFF);
   await page.waitForSelector('.checkbox-list', { timeout: 60_000 });
   await page.locator('.checkbox-list input').nth(1).check(); // Dept
-  await page.selectOption('#config .config-bar select >> nth=0', 'Amt');
+  await page.locator('#config .config-bar .field', { hasText: 'Value column' }).locator('select').selectOption('Amt');
   await page.click('button:has-text("Build pivot")');
   await page.waitForSelector('#result .grid-row');
   const rows = await gridRows(page);
@@ -355,7 +355,7 @@ test('Split: into sheets of one workbook, formatting kept', async ({ page }) => 
   await page.goto('/#/tool/split');
   await dropXlsx(page, '.dropzone', 'dump.xlsx', styledB64());
   await page.waitForSelector('.config-bar');
-  await page.locator('.config-bar select').nth(1).selectOption('sheets');
+  await page.locator('.config-bar select').last().selectOption('sheets');
   await expect(page.locator('.sheet-meta')).toContainText('2 sheets in one workbook');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download workbook")')]);
   expect(dl.suggestedFilename()).toBe('dump_split.xlsx');
@@ -366,7 +366,7 @@ test('Split: into sheets of one workbook, formatting kept', async ({ page }) => 
   expect(XLSX.utils.sheet_to_json(wb.Sheets.Beta, { header: 1 })).toEqual([['Vendor', 'Date', 'Amount'], ['Beta', 45659, 200], ['Beta', 45661, 400]]);
   // Tabs into tabs is not a split: the option steps aside.
   await page.check('input[name="split-mode"][value="sheet"]');
-  await expect(page.locator('.config-bar select').nth(1)).toHaveValue('xlsx');
+  await expect(page.locator('.config-bar select').last()).toHaveValue('xlsx');
   await expect(page.locator('button:has-text("Split & download .zip")')).toBeVisible();
 });
 
@@ -374,7 +374,7 @@ test('Split: a CSV can go into sheets too', async ({ page }) => {
   await page.goto('/#/tool/split');
   await dropXlsx(page, '.dropzone', 'x.csv', Buffer.from('Dept,Amt\nHR,1\nIT,2\nHR,3').toString('base64'));
   await page.waitForSelector('.config-bar');
-  await page.locator('.config-bar select').nth(1).selectOption('sheets');
+  await page.locator('.config-bar select').last().selectOption('sheets');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download workbook")')]);
   expect(XLSX.read(await readDownload(dl)).SheetNames).toEqual(['HR', 'IT']);
 });

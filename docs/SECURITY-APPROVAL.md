@@ -51,6 +51,7 @@ you would be accepting.
 | R1 | A **known defect in a third-party spreadsheet-reading library** (see §5) could be triggered by a deliberately malformed file. | — | **Closed.** The library was moved to the vendor's patched version. |
 | R2 | The user is **running arbitrary Python and SQL** by design. A user can write a slow or memory-hungry step and hang their own browser tab. | Low | Accepted. It affects one tab, not the machine. There is a Stop button. |
 | R3 | The **notebook stores a draft** of your work in the browser's local storage, so a crashed tab does not lose an hour. That is data at rest on the machine. | Low | Disclosed, bounded, and switchable off in the interface. See §B6. |
+| R10 | A user can **save a recipe** (settings and column names) in the browser's local storage. A custom-grouping recipe also holds the values it groups, such as vendor names. | Low | Saved only when the user asks. No rows are kept. Deleted with one click. See §B6. |
 | R4 | Downloaded results land in the user's **Downloads folder** like any other download, outside the tool's control. | Low | Firm data-handling policy applies as it does to any download. |
 | R8 | A client file could carry a **cell that Excel treats as a formula** (`=cmd\|…`), which would run when a converted CSV is reopened. | — | **Closed.** CSV/TSV exports and clipboard copies now mark such text as text, so Excel does not evaluate it. |
 | R9 | A **notebook file from a colleague** is code, and could be run without being read. | — | **Closed.** Opening one blocks execution until you confirm you have read its steps. |
@@ -110,7 +111,7 @@ cannot install anything, because nothing in the package is an executable program
 Windows.
 
 **What to conclude:** removing it is deleting a folder. It leaves nothing behind
-except the browser's own cache and the draft described in §B6, both of which clear
+except the browser's own cache and the draft and recipes described in §B6, all of which clear
 with the browser's "Clear site data".
 
 ### B2. Run it with the network physically disconnected
@@ -170,18 +171,23 @@ file dialog. It has no ability to browse the machine's disk on its own.
 
 ### B6. Check what it leaves on the machine
 
-Two things, both local, both clearable:
+Three things, all local, all clearable:
 
 1. **A cache of the application's own files** (so it works offline). Application code
    only — never a user's spreadsheet.
 2. **A draft of the Python notebook's own contents** — the code and notes the user
    typed, plus small result fragments (charts excluded, tables cut to 50 rows). This
    exists so that a crashed tab does not destroy an hour of work.
+3. **Recipes the user chose to save** — a name, the settings and the column names.
+   No rows. If the recipe splits by *Custom grouping*, it also holds the values that
+   were grouped, such as vendor names.
 
-To inspect: F12 → **Application** → **Local Storage**. The key is
-`exceltools.notebook.draft.v1`.
+To inspect: F12 → **Application** → **Local Storage**. The keys are
+`exceltools.notebook.draft.v1` and `exceltools.recipes.v1`.
 
-To turn it off: in the Python notebook, untick **"Keep a draft in this browser"**.
+To delete a recipe, press ✕ beside it in Recipes.
+
+To turn the draft off: in the Python notebook, untick **"Keep a draft in this browser"**.
 That deletes the stored draft immediately and stops further writes. On a shared or
 kiosk machine, untick it.
 
