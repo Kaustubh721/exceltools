@@ -255,21 +255,29 @@ export function diffSheets(
   const A = indexRows(a, keyColA);
   const B = indexRows(b, keyColB);
 
-  // Union of columns by header name, driven by A then B (excluding B's key col
-  // which corresponds to A's key col conceptually).
-  const headerOrder: string[] = [];
-  const seen = new Set<string>();
-  const push = (h: string) => {
-    if (!seen.has(h)) {
-      seen.add(h);
-      headerOrder.push(h);
-    }
-  };
-  a.headers.forEach(push);
-  b.headers.forEach(push);
+  // The two key columns are one column whatever each file calls it, so they are
+  // paired by hand; everything else is matched by header name, repeats included
+  // (see stackColumns). A's columns come first in the union, in A's order, which
+  // is why the key slots back in at A's own position.
+  const without = (sheet: SheetData, ci: number): NamedSheet => ({
+    source: '',
+    sheet: { ...sheet, headers: sheet.headers.filter((_, i) => i !== ci) },
+  });
+  const { headers: headerOrder, colIndex } = stackColumns([without(a, keyColA), without(b, keyColB)]);
+  const [aIdx, bIdx] = [keyColA, keyColB].map((ci, s) => {
+    const idx = colIndex[s].map((c) => (c >= ci ? c + 1 : c)); // undo the removal
+    idx.splice(keyColA, 0, ci);
+    return idx;
+  });
+  headerOrder.splice(keyColA, 0, a.headers[keyColA]);
 
-  const aIdx = headerOrder.map((h) => a.headers.indexOf(h));
-  const bIdx = headerOrder.map((h) => b.headers.indexOf(h));
+  // "Amount" twice in the change list would not say which one moved.
+  const nameCount = new Map<string, number>();
+  const labels = headerOrder.map((h) => {
+    const n = (nameCount.get(h) ?? 0) + 1;
+    nameCount.set(h, n);
+    return n > 1 ? `${h} (${n})` : h;
+  });
 
   const outHeaders = ['Status', 'Changed fields', ...headerOrder];
   const rows: CellValue[][] = [];
@@ -285,12 +293,12 @@ export function diffSheets(
     }
     // Compare non-key columns by header name.
     const changedFields: string[] = [];
-    const merged: CellValue[] = headerOrder.map((h, i) => {
+    const merged: CellValue[] = headerOrder.map((_, i) => {
       const va = aIdx[i] === -1 ? null : ra[aIdx[i]] ?? null;
       const vb = bIdx[i] === -1 ? null : rb[bIdx[i]] ?? null;
-      const isKey = i === headerOrder.indexOf(a.headers[keyColA]);
+      const isKey = i === keyColA;
       if (!isKey && String(va ?? '') !== String(vb ?? '')) {
-        changedFields.push(`${h}: ${fmt(va)}→${fmt(vb)}`);
+        changedFields.push(`${labels[i]}: ${fmt(va)}→${fmt(vb)}`);
         return vb; // show the new (B) value in the grid
       }
       return vb ?? va;

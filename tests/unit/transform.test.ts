@@ -332,3 +332,36 @@ describe('mergeStack with repeated column names', () => {
     expect(out.rows).toEqual([['a', 'SAP', 1]]);
   });
 });
+
+describe('diffSheets with repeated or differently named columns', () => {
+  const sheet = (headers: string[], ...rows: (string | number)[][]) => ({ name: 's', headers, rows, totalRows: rows.length });
+
+  it('sees a change in the second column of the same name', () => {
+    const out = diffSheets(sheet(['ID', 'Amount', 'Amount'], [1, 100, 5]), sheet(['ID', 'Amount', 'Amount'], [1, 100, 999]), 0, 0);
+    expect(out.summary).toMatchObject({ changed: 1, same: 0 });
+    expect(out.sheet.headers).toEqual(['Status', 'Changed fields', 'ID', 'Amount', 'Amount']);
+    expect(out.sheet.rows[0]).toEqual(['Changed', 'Amount (2): 5→999', 1, 100, 999]);
+  });
+
+  it('reports a repeated column that only one file has', () => {
+    const out = diffSheets(sheet(['ID', 'Amount'], [1, 100]), sheet(['ID', 'Amount', 'Amount'], [1, 100, 7]), 0, 0);
+    expect(out.sheet.rows[0]).toEqual(['Changed', 'Amount (2): ∅→7', 1, 100, 7]);
+  });
+
+  it('pairs the key columns even when their names and positions differ', () => {
+    const out = diffSheets(
+      sheet(['Name', 'Invoice'], ['x', 'I1'], ['y', 'I2']),
+      sheet(['Ref No', 'Name'], ['I1', 'x'], ['I3', 'z']),
+      1,
+      0,
+    );
+    expect(out.summary).toMatchObject({ same: 1, changed: 0, onlyA: 1, onlyB: 1 });
+    expect(out.sheet.headers).toEqual(['Status', 'Changed fields', 'Name', 'Invoice']);
+    expect(out.sheet.rows[2]).toEqual(['Only in B', '', 'z', 'I3']);
+  });
+
+  it('still compares a column that shares the key name but is not the key', () => {
+    const out = diffSheets(sheet(['ID', 'Ref'], [1, 'a']), sheet(['ID', 'Ref'], [9, 'a']), 1, 1);
+    expect(out.sheet.rows[0].slice(0, 2)).toEqual(['Changed', 'ID: 1→9']);
+  });
+});
