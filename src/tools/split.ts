@@ -1,12 +1,13 @@
-// Split: break one sheet into many files, delivered as a single .zip.
+// Split: break one sheet into many files (delivered as a single .zip), or into
+// many sheets of one workbook.
 // Five modes — a column's distinct values, fixed-size row chunks, one file per
 // sheet, a key derived from part of a value, or a custom value → file grouping.
-// Each piece is written as .xlsx or .csv.
+// Separate files are written as .xlsx or .csv.
 import { createDropzone } from '../ui/dropzone';
 import { toast } from '../ui/toast';
 import { noticeIfPlain } from '../ui/formatnotice';
 import { el, button, selectField, radioGroup } from '../ui/controls';
-import { parseFile, serializeSheet, serializeStyled } from '../core/parser';
+import { parseFile, serializeSheet, serializeStyled, serializeWorkbook } from '../core/parser';
 import { hasFormatting, planRows, planWhole } from '../core/styleplan';
 import { downloadBlob } from '../core/fileio';
 import {
@@ -21,8 +22,10 @@ import {
   type KeyRule,
 } from '../core/transform';
 import { makeZip, blobToBytes, type ZipEntry } from '../core/zip';
-import type { Workbook, SheetData, ExportFormat } from '../core/types';
+import type { Workbook, SheetData } from '../core/types';
 
+/** Separate files in either format, or one workbook with a sheet per part. */
+type Output = 'xlsx' | 'csv' | 'sheets';
 type Mode = 'column' | 'rows' | 'sheet' | 'derived' | 'group';
 
 // A column with thousands of distinct values makes an unusable assignment list.
@@ -38,7 +41,7 @@ let fileName = 'data';
 let baseName = 'data';
 let sheetIdx = 0;
 let mode: Mode = 'column';
-let outFormat: ExportFormat = 'xlsx';
+let outFormat: Output = 'xlsx';
 // Rebuilt by renderModeControls each time the mode, sheet or a rule changes.
 let getParts: () => SplitPart[] = () => [];
 
@@ -89,11 +92,18 @@ function renderConfig(root: HTMLElement): void {
   });
 
   const { wrap: fmtWrap, select: fmtSel } = selectField(
-    'Each file as',
-    [{ value: 'xlsx', label: 'Excel (.xlsx)' }, { value: 'csv', label: 'CSV (.csv)' }],
+    'Split into',
+    [
+      { value: 'xlsx', label: 'Separate Excel files (.xlsx)' },
+      { value: 'csv', label: 'Separate CSV files (.csv)' },
+      { value: 'sheets', label: 'Sheets in one workbook (.xlsx)' },
+    ],
     outFormat,
   );
-  fmtSel.addEventListener('change', () => (outFormat = fmtSel.value as ExportFormat));
+  fmtSel.addEventListener('change', () => {
+    outFormat = fmtSel.value as Output;
+    updateOutput();
+  });
 
   const modeCtrl = radioGroup(
     'split-mode',
@@ -126,6 +136,11 @@ function renderConfig(root: HTMLElement): void {
     goBtn,
   );
 
+  const updateOutput = () => {
+    goBtn.textContent = outFormat === 'sheets' ? 'Split & download workbook' : 'Split & download .zip';
+    updateEstimate();
+  };
+
   // A rule the user is midway through typing (an unfinished regex, say) throws
   // out of getParts. Report it on the estimate line instead of on the console,
   // and keep the button live so a corrected rule needs no reload.
@@ -139,8 +154,9 @@ function renderConfig(root: HTMLElement): void {
     }
     const n = parts.length;
     const stray = parts.find((p) => p.key === UNMATCHED_KEY);
+    const unit = outFormat === 'sheets' ? 'sheet' : 'file';
     estimate.textContent =
-      `Will produce ${n} file${n === 1 ? '' : 's'}.` +
+      `Will produce ${n} ${unit}${n === 1 ? '' : 's'}${unit === 'sheet' ? ' in one workbook' : ''}.` +
       (stray ? ` ${stray.sheet.rows.length} row(s) had no usable key — collected in ${UNMATCHED_KEY}.` : '');
   };
 
@@ -148,6 +164,9 @@ function renderConfig(root: HTMLElement): void {
     modeHost.innerHTML = '';
     // `hidden` loses to .field's display:flex, so drive display directly.
     sheetWrap.style.display = mode === 'sheet' ? 'none' : '';
+    // Splitting tabs into tabs would hand back the same workbook.
+    fmtSel.querySelector<HTMLOptionElement>('[value="sheets"]')!.disabled = mode === 'sheet';
+    if (mode === 'sheet' && outFormat === 'sheets') fmtSel.value = outFormat = 'xlsx';
     const sheet = workbook.sheets[sheetIdx];
 
     if (mode === 'column') {
@@ -175,7 +194,7 @@ function renderConfig(root: HTMLElement): void {
     } else {
       buildGroupControls(sheet, modeHost, updateEstimate);
     }
-    updateEstimate();
+    updateOutput();
   };
 
   renderModeControls();
@@ -301,9 +320,12 @@ async function runSplit(): Promise<void> {
     toast('Nothing to split.', 'warning');
     return;
   }
-  if (parts.length > 500 && !confirm(`This will create ${parts.length} files. Continue?`)) return;
+  // A workbook gets unusable well before a folder does.
+  const [limit, unit] = outFormat === 'sheets' ? [100, 'sheets in one workbook'] : [500, 'files'];
+  if (parts.length > limit && !confirm(`This will create ${parts.length} ${unit}. Continue?`)) return;
 
   try {
+    if (outFormat === 'sheets') return await downloadAsSheets(parts);
     const entries: ZipEntry[] = [];
     const used = new Set<string>();
     const add = async (part: SplitPart, blob: Blob, ext: string) =>
@@ -328,6 +350,17 @@ async function runSplit(): Promise<void> {
   } catch (e) {
     toast(`Split failed: ${msg(e)}`, 'error', 8000);
   }
+}
+
+/** One .xlsx with a sheet per part. Both writers make the sheet names legal and
+ *  unique, since Excel caps them at 31 characters and ignores case. */
+async function downloadAsSheets(parts: SplitPart[]): Promise<void> {
+  const blob = parts.some((p) => hasFormatting(p.sheet))
+    ? (await serializeStyled([parts.map((p) => planRows(p.sheet))])).blobs[0]
+    : (await serializeWorkbook(parts.map((p) => p.sheet))).blob;
+  downloadBlob(blob, `${baseName}_split.xlsx`);
+  toast(`Split into ${parts.length} sheet(s) → ${baseName}_split.xlsx`, 'success', 3500);
+  noticeIfPlain(parts.map((p) => ({ fileName, sheet: p.sheet })));
 }
 
 function safe(name: string): string {

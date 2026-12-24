@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Nine tools
-> live, plus native Excel Table import. 229 unit + 64 E2E tests in CI.
+> live, plus native Excel Table import. 230 unit + 66 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -38,7 +38,7 @@ fails if any request leaves the origin ([`docs/SECURITY.md`](docs/SECURITY.md)).
 | **Convert** | A sheet **or a native Excel Table** → CSV / TSV / JSON / Markdown / HTML / XLSX |
 | **PDF tables** | Pull tables out of PDFs (bank statements, ERP prints, portal downloads) → merged into one sheet or one per table. Reads password-protected files; reports scanned pages instead of guessing at them |
 | **Merge** | Combine files — stack rows (aligned by column name) or keep each as a sheet |
-| **Split** | Break a sheet into many files → one `.zip`. Five modes: column value, row count, one file per sheet, a key derived from *part* of a value (text after a character, fixed-length prefix, or regex), or a custom value → file grouping |
+| **Split** | Break a sheet into many files → one `.zip`, or into many sheets of one workbook. Five modes: column value, row count, one file per sheet, a key derived from *part* of a value (text after a character, fixed-length prefix, or regex), or a custom value → file grouping |
 | **Compare** | Diff two sheets on a key column: added / removed / changed / unchanged |
 | **Clean** | Trim, collapse spaces, fix case, numbers-from-text (Indian grouping, accounting negatives, ERP trailing minus, currency marks — unreadable figures are counted and shown), drop blank rows/cols |
 | **Dedupe** | Remove duplicate rows by chosen key columns, keeping first or last |
@@ -189,9 +189,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **229 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **230 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **64 E2E tests**
+  error translation, draft storage and syntax highlighting — and **66 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -217,8 +217,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 229 unit tests (Vitest)
-npm run test:e2e   # 64 E2E tests (Playwright, against the production build)
+npm run test       # 230 unit tests (Vitest)
+npm run test:e2e   # 66 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```

@@ -141,3 +141,14 @@ describe('serializeSheetsToWorkbook', () => {
     expect(out.blob.size).toBeGreaterThan(0);
   });
 });
+
+describe('sheet names taken from data', () => {
+  it('avoids what Excel refuses, and stays unique after cutting to 31', () => {
+    const used = new Set<string>();
+    expect(uniqueSheetName("'Quoted'", used)).toBe('_Quoted_');
+    expect(uniqueSheetName('History', used)).toBe('History_');
+    const long = 'A very long vendor name indeed Pvt Ltd';
+    expect(uniqueSheetName(`${long} 1`, used)).toHaveLength(31);
+    expect(uniqueSheetName(`${long} 2`, used)).toMatch(/^.{29}_2$/);
+  });
+});

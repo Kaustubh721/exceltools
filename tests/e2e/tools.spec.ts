@@ -350,3 +350,31 @@ for (const mode of ['stack', 'sheets']) {
     expect(XLSX.read(zip).SheetNames).toEqual(mode === 'stack' ? ['Merged'] : ['jan', 'feb']);
   });
 }
+
+test('Split: into sheets of one workbook, formatting kept', async ({ page }) => {
+  await page.goto('/#/tool/split');
+  await dropXlsx(page, '.dropzone', 'dump.xlsx', styledB64());
+  await page.waitForSelector('.config-bar');
+  await page.locator('.config-bar select').nth(1).selectOption('sheets');
+  await expect(page.locator('.sheet-meta')).toContainText('2 sheets in one workbook');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download workbook")')]);
+  expect(dl.suggestedFilename()).toBe('dump_split.xlsx');
+  const zip = new Uint8Array(await readDownload(dl));
+  expect(part(zip, 'xl/styles.xml')).toContain('dd-mmm-yyyy');
+  const wb = XLSX.read(zip);
+  expect(wb.SheetNames).toEqual(['Acme', 'Beta']);
+  expect(XLSX.utils.sheet_to_json(wb.Sheets.Beta, { header: 1 })).toEqual([['Vendor', 'Date', 'Amount'], ['Beta', 45659, 200], ['Beta', 45661, 400]]);
+  // Tabs into tabs is not a split: the option steps aside.
+  await page.check('input[name="split-mode"][value="sheet"]');
+  await expect(page.locator('.config-bar select').nth(1)).toHaveValue('xlsx');
+  await expect(page.locator('button:has-text("Split & download .zip")')).toBeVisible();
+});
+
+test('Split: a CSV can go into sheets too', async ({ page }) => {
+  await page.goto('/#/tool/split');
+  await dropXlsx(page, '.dropzone', 'x.csv', Buffer.from('Dept,Amt\nHR,1\nIT,2\nHR,3').toString('base64'));
+  await page.waitForSelector('.config-bar');
+  await page.locator('.config-bar select').nth(1).selectOption('sheets');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download workbook")')]);
+  expect(XLSX.read(await readDownload(dl)).SheetNames).toEqual(['HR', 'IT']);
+});
