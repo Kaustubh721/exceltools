@@ -14,6 +14,14 @@ export function downloadBlob(blob: Blob, fileName: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** SHA-256 of some bytes, or undefined where the browser withholds crypto
+ *  (it does on plain-http addresses other than localhost). */
+export async function sha256(data: ArrayBuffer): Promise<string | undefined> {
+  if (!globalThis.crypto?.subtle) return undefined;
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** Swap a file's extension, preserving the base name. */
 export function withExtension(fileName: string, ext: string): string {
   const dot = fileName.lastIndexOf('.');

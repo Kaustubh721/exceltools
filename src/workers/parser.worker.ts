@@ -5,6 +5,8 @@
 import { parseWorkbook } from '../core/readbook';
 import { serializeSheetTo, serializeSheetsToWorkbook, XLSX_MIME } from '../core/serialize';
 import { buildStyledWorkbooks } from '../core/styled';
+import { combine, type Measure } from '../core/evidence';
+import { measureFile } from '../core/measurefile';
 import type { WorkerRequest, WorkerResponse } from '../core/types';
 
 self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
@@ -23,6 +25,10 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       const { files, warnings } = await buildStyledWorkbooks(req.books);
       const blobs = files.map((f) => new Blob([f as unknown as BlobPart], { type: XLSX_MIME }));
       respond({ id: req.id, ok: true, kind: 'serializeStyled', blobs, warnings });
+    } else if (req.kind === 'measure') {
+      const found: (Measure | null)[] = [];
+      for (const f of req.files) found.push(measureFile(await f.blob.arrayBuffer(), f.name, f.sheets));
+      respond({ id: req.id, ok: true, kind: 'measure', measure: found.includes(null) ? null : combine(found as Measure[]) });
     }
   } catch (e) {
     respond({ id: req.id, ok: false, error: e instanceof Error ? e.message : String(e) });

@@ -2,8 +2,8 @@
 // file rather than by value. The tools decide *which* rows go where using plain
 // SheetData; these plans carry that decision to the worker, which copies the
 // matching cells, styles and layout out of the source .xlsx (core/styled.ts).
-import { stackColumns, type NamedSheet } from './transform';
-import type { SheetData, CellValue, SheetOrigin } from './types';
+import { stackColumns, pickRows, type NamedSheet } from './transform';
+import type { SheetData, CellValue, SheetOrigin, StackOrigin } from './types';
 
 /** One sheet of a formatted output workbook. */
 export type SheetPlan =
@@ -28,7 +28,7 @@ export interface StackBlock {
   label: string; // value for the "Source" column
   /** Source column (0-based, absolute) behind each output column; -1 = none. */
   cols: number[];
-  from: { file: File; sheetName: string; headerRow: number; rowNums: number[] } | null;
+  from: { file: File; sheetName: string; headerRow: number; rowNums: number[]; edits?: SheetOrigin['edits'] } | null;
   /** Values, only when there is no formatted source to copy from. */
   rows: CellValue[][] | null;
 }
@@ -40,15 +40,30 @@ function usableOrigin(sheet: SheetData): (SheetOrigin & { file: File }) | null {
 }
 
 export function hasFormatting(sheet: SheetData): boolean {
-  return usableOrigin(sheet) !== null;
+  return sheet.stack ? sheet.stack.inputs.some((i) => hasFormatting(i.sheet)) : usableOrigin(sheet) !== null;
 }
 
 /** The rows this sheet currently holds, in the source sheet's own clothes. */
 export function planRows(sheet: SheetData, name = sheet.name): SheetPlan {
+  if (sheet.stack && hasFormatting(sheet)) return { ...planStack(stackedInputs(sheet.stack), sheet.stack.addSource), name };
   const o = usableOrigin(sheet);
   if (!o) return { kind: 'plain', name, headers: sheet.headers, rows: sheet.rows };
   const { file, sheetName, headerRow, rowNums, firstCol, cols, edits } = o;
   return { kind: 'sheet', name, file, sheetName, headerRow, rowNums, firstCol, cols, edits };
+}
+
+/** The inputs of a stack, each cut down to the rows that are still in it. */
+function stackedInputs({ inputs, picks }: StackOrigin): NamedSheet[] {
+  if (!picks) return inputs;
+  let start = 0;
+  let p = 0;
+  return inputs.map(({ source, sheet }) => {
+    const end = start + sheet.rows.length;
+    const kept: number[] = [];
+    while (p < picks.length && picks[p] < end) kept.push(picks[p++] - start);
+    start = end;
+    return { source, sheet: pickRows(sheet, kept) };
+  });
 }
 
 /** The whole source sheet, blank rows and all. */
@@ -68,11 +83,11 @@ export function planStack(inputs: NamedSheet[], addSource: boolean): SheetPlan {
     blocks: inputs.map(({ source, sheet }, i): StackBlock => {
       const o = usableOrigin(sheet);
       if (!o) return { label: source, cols: colIndex[i], from: null, rows: sheet.rows };
-      const { file, sheetName, headerRow, rowNums, firstCol } = o;
+      const { file, sheetName, headerRow, rowNums, firstCol, cols, edits } = o;
       return {
         label: source,
-        cols: colIndex[i].map((c) => (c === -1 ? -1 : c + firstCol)),
-        from: { file, sheetName, headerRow, rowNums },
+        cols: colIndex[i].map((c) => (c === -1 ? -1 : cols ? cols[c] : c + firstCol)),
+        from: { file, sheetName, headerRow, rowNums, edits },
         rows: null,
       };
     }),

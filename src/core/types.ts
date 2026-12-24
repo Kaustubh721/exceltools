@@ -1,5 +1,6 @@
 // Shared types across the shell, core, and workers.
 import type { SheetPlan } from './styleplan';
+import type { SheetLayout, Measure } from './evidence';
 
 /** A single parsed sheet: header row + data rows, all as strings/primitives. */
 export interface SheetData {
@@ -12,6 +13,24 @@ export interface SheetData {
   totalRows: number;
   /** Where these rows came from, when the file's formatting can be carried over. */
   origin?: SheetOrigin;
+  /** Set on a stacked sheet: what it was stacked from, and which rows remain. */
+  stack?: StackOrigin;
+  /** Filled rows above the header (a report's title lines), set aside. */
+  titleRows?: number;
+  /** The file these rows were read from, for the checks panel. */
+  source?: SourceFile;
+}
+
+export interface SourceFile {
+  fileName: string;
+  fileSize: number;
+  sha256?: string; // absent where the browser offers no crypto (plain http)
+}
+
+export interface StackOrigin {
+  inputs: { source: string; sheet: SheetData }[];
+  addSource: boolean;
+  picks?: number[]; // indexes into the full stack, ascending; absent = all
 }
 
 /** Ties each row back to its place in the source .xlsx, so an export can copy
@@ -76,11 +95,13 @@ export type WorkerRequest =
   | { id: number; kind: 'parse'; buffer: ArrayBuffer; fileName: string; fileSize: number; previewRows?: number }
   | { id: number; kind: 'serialize'; sheet: SheetData; format: ExportFormat }
   | { id: number; kind: 'serializeWorkbook'; sheets: SheetData[] }
-  | { id: number; kind: 'serializeStyled'; books: SheetPlan[][] };
+  | { id: number; kind: 'serializeStyled'; books: SheetPlan[][] }
+  | { id: number; kind: 'measure'; files: { name: string; blob: Blob; sheets: SheetLayout[] }[] };
 
 export type WorkerResponse =
   | { id: number; ok: true; kind: 'parse'; workbook: Workbook }
   | { id: number; ok: true; kind: 'serialize'; blob: Blob; mime: string; ext: string }
   | { id: number; ok: true; kind: 'serializeWorkbook'; blob: Blob; mime: string; ext: string }
   | { id: number; ok: true; kind: 'serializeStyled'; blobs: Blob[]; warnings: string[] }
+  | { id: number; ok: true; kind: 'measure'; measure: Measure | null }
   | { id: number; ok: false; error: string };

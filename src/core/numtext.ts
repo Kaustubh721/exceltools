@@ -100,6 +100,10 @@ export function numberFromText(raw: string): NumberFromText | null {
     return null;
   }
 
+  // "00123" is a code, and 16 digits or more is an account number: as a number
+  // the first loses its zeros and the second its last digits.
+  if (/^0\d/.test(intPart) || intPart.length > 15) return null;
+
   const n = Number(`${intPart}${fracPart ? '.' + fracPart : ''}`);
   if (!Number.isFinite(n)) return null;
 
@@ -114,6 +118,8 @@ export function numberFromText(raw: string): NumberFromText | null {
 export function looksNumericButUnparsed(raw: string): boolean {
   const s = raw.trim();
   if (s === '' || numberFromText(s) !== null) return false;
+  // A date or a time is not a failed number either.
+  if (/^\d{1,4}([-/.])\d{1,2}\1\d{1,4}(?!\d)/.test(s) || /^\d{1,2}:\d{2}/.test(s)) return false;
   // Contains a digit, and nothing that reads as a word.
   return /\d/.test(s) && !/[A-Za-z]{2,}/.test(s);
 }

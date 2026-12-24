@@ -2,17 +2,34 @@
 // SheetJS here — these operate on already-parsed SheetData, so they stay fast,
 // testable, and free of the heavy parser bundle.
 import { numberFromText, looksNumericButUnparsed } from './numtext';
-import type { SheetData, SheetOrigin, CellValue } from './types';
+import type { SheetData, CellValue } from './types';
 
 export interface NamedSheet {
   source: string; // file or sheet label, used for provenance
   sheet: SheetData;
 }
 
-/** The origin of a subset of a sheet's rows, given their indexes in it. */
-function pickOrigin(sheet: SheetData, kept: number[]): { origin?: SheetOrigin } {
-  const o = sheet.origin;
-  return o ? { origin: { ...o, rowNums: kept.map((i) => o.rowNums[i]) } } : {};
+/** Some of a sheet's rows, by index, still knowing where each came from. */
+export function pickRows(sheet: SheetData, kept: number[], name = sheet.name): SheetData {
+  const { origin: o, stack } = sheet;
+  return {
+    ...sheet,
+    name,
+    rows: kept.map((i) => sheet.rows[i]),
+    totalRows: kept.length,
+    ...(o && { origin: { ...o, rowNums: kept.map((i) => o.rowNums[i]), ...(o.edits && { edits: kept.map((i) => o.edits![i]) }) } }),
+    ...(stack && { stack: { ...stack, picks: stack.picks ? kept.map((i) => stack.picks![i]) : kept } }),
+  };
+}
+
+/** Header names made distinct for display and lookup: Amount, Amount (2). */
+export function columnLabels(headers: string[]): string[] {
+  const seen = new Map<string, number>();
+  return headers.map((h) => {
+    const n = (seen.get(h) ?? 0) + 1;
+    seen.set(h, n);
+    return n > 1 ? `${h} (${n})` : h;
+  });
 }
 
 // ---- Merge -----------------------------------------------------------------
@@ -36,7 +53,7 @@ export function mergeStack(inputs: NamedSheet[], addSource: boolean): SheetData 
     }
   });
 
-  return { name: 'Merged', headers, rows, totalRows: rows.length };
+  return { name: 'Merged', headers, rows, totalRows: rows.length, stack: { inputs, addSource } };
 }
 
 /**
@@ -106,13 +123,7 @@ function groupRows(sheet: SheetData, keyOf: (row: CellValue[]) => string): Split
   });
   return [...groups.entries()].map(([key, kept]) => ({
     key,
-    sheet: {
-      name: toSheetName(key),
-      headers: sheet.headers,
-      rows: kept.map((i) => sheet.rows[i]),
-      totalRows: kept.length,
-      ...pickOrigin(sheet, kept),
-    },
+    sheet: pickRows(sheet, kept, toSheetName(key)),
   }));
 }
 
@@ -184,6 +195,34 @@ export function splitBySheet(sheets: SheetData[]): SplitPart[] {
   return sheets.map((s) => ({ key: s.name, sheet: s }));
 }
 
+/** A split, by column name rather than position, so it can be kept and reused. */
+export type SplitRule =
+  | { kind: 'column'; column: string }
+  | { kind: 'rows'; size: number }
+  | { kind: 'derived'; column: string; key: KeyRule }
+  | { kind: 'group'; column: string; assign: [value: string, file: string][]; rest: 'own' | 'other' };
+
+/** Where the named columns are, or an error naming the ones that are not there. */
+export function resolveColumns(sheet: SheetData, names: string[]): number[] {
+  const labels = columnLabels(sheet.headers);
+  const missing = names.filter((n) => !labels.includes(n));
+  if (missing.length) throw new Error(`These files have no column called ${missing.map((m) => `"${m}"`).join(', ')}.`);
+  return names.map((n) => labels.indexOf(n));
+}
+
+export function applySplit(sheet: SheetData, rule: SplitRule): SplitPart[] {
+  if (rule.kind === 'rows') return splitByRows(sheet, rule.size);
+  const [col] = resolveColumns(sheet, [rule.column]);
+  if (rule.kind === 'column') return splitByColumn(sheet, col);
+  if (rule.kind === 'derived') return splitByDerived(sheet, col, rule.key);
+  return splitByGroups(sheet, col, new Map(rule.assign), rule.rest);
+}
+
+export function describeSplit(rule: SplitRule): string {
+  if (rule.kind === 'rows') return `Split every ${rule.size.toLocaleString()} rows`;
+  return `Split by ${rule.kind === 'derived' ? 'part of ' : ''}${rule.column}${rule.kind === 'group' ? ', custom grouping' : ''}`;
+}
+
 /** Distinct values of a column with their row counts, commonest first. */
 export function distinctValues(sheet: SheetData, colIndex: number): { value: string; count: number }[] {
   const counts = new Map<string, number>();
@@ -201,19 +240,9 @@ export function splitByRows(sheet: SheetData, size: number): SplitPart[] {
   const parts: SplitPart[] = [];
   const n = Math.max(1, Math.floor(size));
   for (let start = 0; start < sheet.rows.length; start += n) {
-    const rows = sheet.rows.slice(start, start + n);
-    const from = start + 1;
-    const to = start + rows.length;
-    parts.push({
-      key: `rows_${from}-${to}`,
-      sheet: {
-        name: `${from}-${to}`,
-        headers: sheet.headers,
-        rows,
-        totalRows: rows.length,
-        ...pickOrigin(sheet, rows.map((_, i) => start + i)),
-      },
-    });
+    const count = Math.min(n, sheet.rows.length - start);
+    const range = `${start + 1}-${start + count}`;
+    parts.push({ key: `rows_${range}`, sheet: pickRows(sheet, Array.from({ length: count }, (_, i) => start + i), range) });
   }
   return parts;
 }
@@ -222,104 +251,184 @@ export function splitByRows(sheet: SheetData, size: number): SplitPart[] {
 
 export type DiffStatus = 'Only in A' | 'Only in B' | 'Changed' | 'Same';
 
+export interface DiffOptions {
+  /** Figures this close count as equal. Float noise is always ignored. */
+  tolerance?: number;
+  /** Match keys despite capitals and stray spaces. */
+  looseKeys?: boolean;
+  /** The same, for the text being compared. */
+  looseText?: boolean;
+}
+
 export interface DiffResult {
-  summary: { onlyA: number; onlyB: number; changed: number; same: number; dupKeysA: number; dupKeysB: number };
+  summary: {
+    onlyA: number;
+    onlyB: number;
+    changed: number;
+    same: number;
+    /** Rows beyond the first for their key. */
+    dupKeysA: number;
+    dupKeysB: number;
+    /** Rows whose key is entirely blank. */
+    blankKeysA: number;
+    blankKeysB: number;
+    /** Unmatched rows of A that would match if capitals and spaces were ignored. */
+    nearKeys: number;
+  };
   /** A grid: leading "Status" + "Changed fields" columns, then the union of columns. */
   sheet: SheetData;
 }
 
+const looseText = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** A cell as a figure, if it is one. "007" is not: it is a code. */
+export function figure(v: CellValue): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  return typeof v === 'string' && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(v.trim()) ? Number(v) : null;
+}
+
+export function sameValue(x: CellValue, y: CellValue, opts: DiffOptions): boolean {
+  const a = String(x ?? '');
+  const b = String(y ?? '');
+  if (a === b) return true;
+  const n = figure(x);
+  const m = figure(y);
+  // 0.1 + 0.2 is not 0.3 to a computer. The allowance scales with the figure and
+  // is far below a paisa at any amount a spreadsheet can hold exactly.
+  if (n !== null && m !== null) return Math.abs(n - m) <= (opts.tolerance ?? 0) + Math.max(Math.abs(n), Math.abs(m)) * 1e-14;
+  return Boolean(opts.looseText) && looseText(a) === looseText(b);
+}
+
+/** Beyond this many combinations a key's rows are paired in order, not by fit. */
+const MAX_FIT = 40_000;
+
 /**
- * Compare two sheets keyed on a column each. Reports rows only in A, only in B,
- * changed (same key, different non-key values), and unchanged. When a key
- * repeats within a sheet, the last occurrence wins and the collision is counted.
+ * Pair up the rows that share a key, closest first.
+ * An invoice with several lines is the normal case, and comparing only one line
+ * of it would call the others fine without looking.
+ */
+function pairRows(as: number[], bs: number[], differences: (a: number, b: number) => number): [number, number][] {
+  if (as.length * bs.length > MAX_FIT) return as.slice(0, bs.length).map((a, i) => [a, bs[i]]);
+  const fits: { a: number; b: number; d: number; shift: number }[] = [];
+  as.forEach((a, i) => bs.forEach((b, j) => fits.push({ a, b, d: differences(a, b), shift: Math.abs(i - j) })));
+  fits.sort((x, y) => x.d - y.d || x.shift - y.shift);
+  const usedA = new Set<number>();
+  const usedB = new Set<number>();
+  return fits.flatMap(({ a, b }): [number, number][] => {
+    if (usedA.has(a) || usedB.has(b)) return [];
+    usedA.add(a);
+    usedB.add(b);
+    return [[a, b]];
+  });
+}
+
+/**
+ * Compare two sheets, matching rows on one or more key columns. Every row of
+ * both sheets lands in exactly one line of the result: only in A, only in B,
+ * changed, or the same.
  */
 export function diffSheets(
   a: SheetData,
   b: SheetData,
-  keyColA: number,
-  keyColB: number,
+  keyA: number | number[],
+  keyB: number | number[],
+  opts: DiffOptions = {},
 ): DiffResult {
-  const keyOf = (r: CellValue[], ci: number) => String(r[ci] ?? '');
+  const keysA = [keyA].flat();
+  const keysB = [keyB].flat();
+  const keyText = (v: CellValue): string => (opts.looseKeys ? looseText(String(v ?? '')) : String(v ?? ''));
 
-  const indexRows = (sheet: SheetData, ci: number) => {
-    const map = new Map<string, CellValue[]>();
-    let dups = 0;
-    for (const r of sheet.rows) {
-      const k = keyOf(r, ci);
-      if (map.has(k)) dups++;
-      map.set(k, r);
-    }
-    return { map, dups };
+  const indexRows = (sheet: SheetData, cols: number[]) => {
+    const map = new Map<string, number[]>();
+    let blanks = 0;
+    sheet.rows.forEach((r, i) => {
+      const parts = cols.map((c) => keyText(r[c]));
+      if (parts.every((p) => p.trim() === '')) blanks++;
+      const k = parts.join(KEY_SEP);
+      const hit = map.get(k);
+      if (hit) hit.push(i);
+      else map.set(k, [i]);
+    });
+    return { map, blanks, dups: sheet.rows.length - map.size };
   };
+  const A = indexRows(a, keysA);
+  const B = indexRows(b, keysB);
 
-  const A = indexRows(a, keyColA);
-  const B = indexRows(b, keyColB);
-
-  // The two key columns are one column whatever each file calls it, so they are
-  // paired by hand; everything else is matched by header name, repeats included
+  // Paired key columns are one column whatever each file calls them, so they are
+  // lined up by hand; everything else is matched by header name, repeats included
   // (see stackColumns). A's columns come first in the union, in A's order, which
-  // is why the key slots back in at A's own position.
-  const without = (sheet: SheetData, ci: number): NamedSheet => ({
-    source: '',
-    sheet: { ...sheet, headers: sheet.headers.filter((_, i) => i !== ci) },
-  });
-  const { headers: headerOrder, colIndex } = stackColumns([without(a, keyColA), without(b, keyColB)]);
-  const [aIdx, bIdx] = [keyColA, keyColB].map((ci, s) => {
-    const idx = colIndex[s].map((c) => (c >= ci ? c + 1 : c)); // undo the removal
-    idx.splice(keyColA, 0, ci);
-    return idx;
-  });
-  headerOrder.splice(keyColA, 0, a.headers[keyColA]);
+  // is why each key slots back in at A's own position.
+  const others = (sheet: SheetData, keys: number[]): number[] => sheet.headers.map((_, i) => i).filter((i) => !keys.includes(i));
+  const [restA, restB] = [others(a, keysA), others(b, keysB)];
+  const named = (sheet: SheetData, cols: number[]): NamedSheet => ({ source: '', sheet: { ...sheet, headers: cols.map((c) => sheet.headers[c]) } });
+  const { headers, colIndex } = stackColumns([named(a, restA), named(b, restB)]);
+  const cols = headers.map((h, i) => ({ h, a: restA[colIndex[0][i]] ?? -1, b: restB[colIndex[1][i]] ?? -1, key: false }));
+  keysA
+    .map((c, i) => ({ h: a.headers[c], a: c, b: keysB[i], key: true }))
+    .sort((x, y) => x.a - y.a)
+    .forEach((k) => cols.splice(k.a, 0, k));
+  const labels = columnLabels(cols.map((c) => c.h));
 
-  // "Amount" twice in the change list would not say which one moved.
-  const nameCount = new Map<string, number>();
-  const labels = headerOrder.map((h) => {
-    const n = (nameCount.get(h) ?? 0) + 1;
-    nameCount.set(h, n);
-    return n > 1 ? `${h} (${n})` : h;
-  });
+  const cell = (r: CellValue[], c: number): CellValue => (c === -1 ? null : r[c] ?? null);
+  const changes = (ra: CellValue[], rb: CellValue[]): number[] =>
+    cols.flatMap((c, i) => (c.key || sameValue(cell(ra, c.a), cell(rb, c.b), opts) ? [] : [i]));
 
-  const outHeaders = ['Status', 'Changed fields', ...headerOrder];
-  const rows: CellValue[][] = [];
-  const summary = { onlyA: 0, onlyB: 0, changed: 0, same: 0, dupKeysA: A.dups, dupKeysB: B.dups };
-
-  // Walk A's keys: classify as only-in-A, changed, or same.
-  for (const [k, ra] of A.map) {
-    const rb = B.map.get(k);
-    if (!rb) {
-      summary.onlyA++;
-      rows.push(['Only in A', '', ...headerOrder.map((_, i) => (aIdx[i] === -1 ? null : ra[aIdx[i]] ?? null))]);
+  // Pair up, key by key, then report in A's order so the result reads like A.
+  const partner = new Map<number, number>();
+  for (const [k, as] of A.map) {
+    const bs = B.map.get(k);
+    if (!bs) continue;
+    if (as.length === 1 && bs.length === 1) {
+      partner.set(as[0], bs[0]);
       continue;
     }
-    // Compare non-key columns by header name.
-    const changedFields: string[] = [];
-    const merged: CellValue[] = headerOrder.map((_, i) => {
-      const va = aIdx[i] === -1 ? null : ra[aIdx[i]] ?? null;
-      const vb = bIdx[i] === -1 ? null : rb[bIdx[i]] ?? null;
-      const isKey = i === keyColA;
-      if (!isKey && String(va ?? '') !== String(vb ?? '')) {
-        changedFields.push(`${labels[i]}: ${fmt(va)}→${fmt(vb)}`);
-        return vb; // show the new (B) value in the grid
-      }
-      return vb ?? va;
-    });
-    if (changedFields.length) {
-      summary.changed++;
-      rows.push(['Changed', changedFields.join('; '), ...merged]);
-    } else {
-      summary.same++;
-      rows.push(['Same', '', ...merged]);
+    // Lines that agree in full go first: cheap, and most of a big group.
+    const waiting = new Map<string, number[]>();
+    const text = (r: CellValue[], side: 'a' | 'b'): string => cols.map((c) => String(cell(r, c[side]) ?? '')).join(KEY_SEP);
+    for (const j of [...bs].reverse()) {
+      const t = text(b.rows[j], 'b');
+      const list = waiting.get(t);
+      if (list) list.push(j);
+      else waiting.set(t, [j]);
     }
+    const restA = as.filter((i) => {
+      const j = waiting.get(text(a.rows[i], 'a'))?.pop();
+      if (j !== undefined) partner.set(i, j);
+      return j === undefined;
+    });
+    const restB = [...waiting.values()].flat().sort((x, y) => x - y);
+    for (const [i, j] of pairRows(restA, restB, (x, y) => changes(a.rows[x], b.rows[y]).length)) partner.set(i, j);
   }
 
-  // Walk B's keys for those absent from A.
-  for (const [k, rb] of B.map) {
-    if (A.map.has(k)) continue;
+  const rows: CellValue[][] = [];
+  const summary = { onlyA: 0, onlyB: 0, changed: 0, same: 0, dupKeysA: A.dups, dupKeysB: B.dups, blankKeysA: A.blanks, blankKeysB: B.blanks, nearKeys: 0 };
+  a.rows.forEach((ra, i) => {
+    const j = partner.get(i);
+    if (j === undefined) {
+      summary.onlyA++;
+      rows.push(['Only in A', '', ...cols.map((c) => cell(ra, c.a))]);
+      return;
+    }
+    const rb = b.rows[j];
+    const diff = changes(ra, rb);
+    const what = diff.map((n) => `${labels[n]}: ${fmt(cell(ra, cols[n].a))}→${fmt(cell(rb, cols[n].b))}`).join('; ');
+    summary[diff.length ? 'changed' : 'same']++;
+    // A changed cell shows B's value; the change list has both.
+    rows.push([diff.length ? 'Changed' : 'Same', what, ...cols.map((c, n) => (diff.includes(n) ? cell(rb, c.b) : cell(rb, c.b) ?? cell(ra, c.a)))]);
+  });
+  const matchedB = new Set(partner.values());
+  if (!opts.looseKeys && summary.onlyA) {
+    const loose = (r: CellValue[], keys: number[]): string => keys.map((c) => looseText(String(r[c] ?? ''))).join(KEY_SEP);
+    const left = new Set(b.rows.filter((_, j) => !matchedB.has(j)).map((r) => loose(r, keysB)));
+    summary.nearKeys = a.rows.filter((r, i) => !partner.has(i) && left.has(loose(r, keysA))).length;
+  }
+  b.rows.forEach((rb, j) => {
+    if (matchedB.has(j)) return;
     summary.onlyB++;
-    rows.push(['Only in B', '', ...headerOrder.map((_, i) => (bIdx[i] === -1 ? null : rb[bIdx[i]] ?? null))]);
-  }
+    rows.push(['Only in B', '', ...cols.map((c) => cell(rb, c.b))]);
+  });
 
-  return { summary, sheet: { name: 'Diff', headers: outHeaders, rows, totalRows: rows.length } };
+  return { summary, sheet: { name: 'Diff', headers: ['Status', 'Changed fields', ...cols.map((c) => c.h)], rows, totalRows: rows.length } };
 }
 
 function fmt(v: CellValue): string {
@@ -333,6 +442,7 @@ export interface DedupeResult {
   sheet: SheetData;
   kept: number;
   removed: number;
+  removedRows: CellValue[][];
   duplicateGroups: number; // distinct keys that had more than one row
 }
 
@@ -380,12 +490,14 @@ export function dedupeByKeys(
     const keepIdx = new Set(lastIndex.values());
     kept = all.filter((i) => keepIdx.has(i));
   }
-  const out = kept.map((i) => sheet.rows[i]);
 
+  const staying = new Set(kept);
+  const dropped = sheet.rows.filter((_, i) => !staying.has(i));
   return {
-    sheet: { ...sheet, rows: out, totalRows: out.length, ...pickOrigin(sheet, kept) },
-    kept: out.length,
-    removed: sheet.rows.length - out.length,
+    sheet: pickRows(sheet, kept),
+    kept: kept.length,
+    removed: sheet.rows.length - kept.length,
+    removedRows: dropped,
     duplicateGroups,
   };
 }
@@ -498,7 +610,9 @@ export function cleanSheet(sheet: SheetData, opts: CleanOptions): CleanResult {
   }
 
   return {
-    sheet: { ...sheet, headers, rows, totalRows: rows.length, ...(origin && { origin }) },
+    // A stack's cells live in several files, so edits on top of one cannot be
+    // traced back; clean the inputs first (as recipes do) to keep formatting.
+    sheet: { ...sheet, headers, rows, totalRows: rows.length, stack: undefined, ...(origin && { origin }) },
     cellsChanged,
     rowsRemoved,
     colsRemoved,

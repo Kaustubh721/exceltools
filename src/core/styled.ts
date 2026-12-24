@@ -14,6 +14,7 @@
 // a DOM of a large sheet would not fit in memory anyway.
 import { unzipSync, zipSync, strToU8 } from 'fflate';
 import { uniqueSheetName } from './sheetname';
+import { isoToSerial, DATE_FMT_ID, DATETIME_FMT_ID } from './dates';
 import type { SheetPlan, StackBlock } from './styleplan';
 import type { CellValue } from './types';
 
@@ -298,6 +299,8 @@ interface Styles {
   xml: string;
   theme: string;
   maps: Map<Source, StyleMap>;
+  /** Style index for an otherwise unstyled cell showing this built-in format. */
+  plain(numFmtId: number): number;
 }
 
 const SECTIONS = ['numFmts', 'fonts', 'fills', 'borders', 'cellStyleXfs', 'cellXfs', 'cellStyles', 'dxfs', 'tableStyles', 'colors', 'extLst'];
@@ -327,6 +330,26 @@ const palette = (s: Source): string[] =>
 
 const same = (i: number): number => i;
 
+const plainXf = (id: number): string => `<xf numFmtId="${id}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`;
+
+/** An untouched style sheet, extended only if a plain date needs a format. */
+function copiedStyles(css: string, theme: string, maps: Map<Source, StyleMap>): Styles {
+  const xfs = elements(inner(element(css, 'cellXfs')), 'xf');
+  const added = new Map<number, number>();
+  return {
+    theme,
+    maps,
+    plain: (id) => {
+      let i = added.get(id);
+      if (i === undefined) added.set(id, (i = xfs.push(plainXf(id)) - 1));
+      return i;
+    },
+    get xml() {
+      return added.size ? setSection(css, 'cellXfs', xfs) : css;
+    },
+  };
+}
+
 /**
  * One style sheet serving every source. A single source is copied untouched.
  * With several, the first is kept as it is and the others' fonts, fills, borders
@@ -334,10 +357,10 @@ const same = (i: number): number => i;
  */
 function mergeStyles(sources: Source[]): Styles {
   const maps = new Map<Source, StyleMap>();
-  if (!sources.length) return { xml: DEFAULT_STYLES, theme: '', maps };
+  if (!sources.length) return copiedStyles(DEFAULT_STYLES, '', maps);
   const [base, ...rest] = sources;
   maps.set(base, { xf: same, dxf: same, colour: (x) => x });
-  if (!rest.length) return { xml: base.styles, theme: base.theme, maps };
+  if (!rest.length) return copiedStyles(base.styles, base.theme, maps);
 
   const pool = (section: string, item: string) => {
     const items = elements(inner(element(base.styles, section)), item);
@@ -439,6 +462,7 @@ function mergeStyles(sources: Source[]): Styles {
   const styles: Styles = {
     theme: base.theme,
     maps,
+    plain: (id) => xfs.add(plainXf(id)),
     // Read last: copying cells is what fills the pools.
     get xml() {
       let xml = base.styles;
@@ -643,6 +667,12 @@ function valueCell(ref: string, s: number, v: CellValue | undefined, strings: St
   if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"${style}><v>${v}</v></c>`;
   if (typeof v === 'boolean') return `<c r="${ref}"${style} t="b"><v>${v ? 1 : 0}</v></c>`;
   return `<c r="${ref}"${style} t="s"><v>${strings.add(`<t xml:space="preserve">${escXml(String(v))}</t>`)}</v></c>`;
+}
+
+/** A value with no original cell behind it: dates still need a date format. */
+function plainCell(ref: string, v: CellValue | undefined, strings: Strings, styles: Styles): string {
+  const d = isoToSerial(v);
+  return d ? `<c r="${ref}" s="${styles.plain(d.hasTime ? DATETIME_FMT_ID : DATE_FMT_ID)}"><v>${d.serial}</v></c>` : valueCell(ref, 0, v, strings);
 }
 
 interface Cell {
@@ -943,7 +973,7 @@ function buildStack(
       for (const values of block.rows ?? []) {
         let out = `<row r="${next}">${plan.lead ? valueCell(`A${next}`, 0, block.label, strings) : ''}`;
         block.cols.forEach((c, j) => {
-          if (c !== -1) out += valueCell(`${numToCol(j + add)}${next}`, 0, values[c], strings);
+          if (c !== -1) out += plainCell(`${numToCol(j + add)}${next}`, values[c], strings, styles);
         });
         rows.push(`${out}</row>`);
         next++;
@@ -956,9 +986,9 @@ function buildStack(
     const unhide = isFiltered(r.sheet);
     const nearCol = block.cols.find((c) => c !== -1);
     const isLead = i === first;
-    const { headerRow, rowNums } = r.from;
+    const { headerRow, rowNums, edits } = r.from;
     const rowMap = new RowMap(isLead && next === 2 ? [headerRow, ...rowNums] : rowNums, isLead && next === 2 ? 1 : next);
-    for (const num of rowNums) {
+    for (const [n, num] of rowNums.entries()) {
       const row = r.sheet.rows.get(num);
       const cells: [number, string][] = [];
       let near = 0;
@@ -966,7 +996,10 @@ function buildStack(
         for (const cell of cellsOf(r.sheet, row)) {
           if (cell.col === nearCol) near = r.style.xf(cell.s);
           const c = cols(cell.col);
-          if (c !== -1) cells.push([c, copyCell(r.src, cell, `${numToCol(c)}${next}`, r.style, strings)]);
+          if (c === -1) continue;
+          const ref = `${numToCol(c)}${next}`;
+          const edit = edits?.[n];
+          cells.push([c, edit?.has(cell.col) ? valueCell(ref, r.style.xf(cell.s), edit.get(cell.col), strings) : copyCell(r.src, cell, ref, r.style, strings)]);
         }
       }
       if (plan.lead) cells.push([0, valueCell(`A${next}`, near, block.label, strings)]);
@@ -1019,9 +1052,9 @@ function buildStack(
   };
 }
 
-function buildPlain(name: string, headers: string[], body: CellValue[][], strings: Strings): SheetOut {
+function buildPlain(name: string, headers: string[], body: CellValue[][], strings: Strings, styles: Styles): SheetOut {
   const rows = [headers as CellValue[], ...body].map(
-    (r, i) => `<row r="${i + 1}">${r.map((v, c) => valueCell(`${numToCol(c)}${i + 1}`, 0, v, strings)).join('')}</row>`,
+    (r, i) => `<row r="${i + 1}">${r.map((v, c) => (i ? plainCell(`${numToCol(c)}${i + 1}`, v, strings, styles) : valueCell(`${numToCol(c)}1`, 0, v, strings))).join('')}</row>`,
   );
   return { name, tables: [], xml: assemble({ rows }) };
 }
@@ -1116,17 +1149,23 @@ export async function buildStyledWorkbooks(books: SheetPlan[][]): Promise<{ file
     open.set(file, new Source(new Uint8Array(bytes), file.name));
   }
 
+  // Books drawing on the same files share one merged style sheet: merging a dozen
+  // files' styles afresh for each of hundreds of split parts is the slow way.
+  const styleCache = new Map<string, Styles>();
+  const ids = new Map([...open.values()].map((s, i) => [s, i]));
   const warnings = new Set<string>();
   const files = books.map((plans) => {
     const sources = [...new Set(plans.flatMap(planFiles))].map((f) => open.get(f)!);
-    const styles = mergeStyles(sources);
+    const key = sources.map((s) => ids.get(s)).join();
+    const styles = styleCache.get(key) ?? mergeStyles(sources);
+    styleCache.set(key, styles);
     const strings = new Strings();
     const date1904 = sources[0]?.date1904 ?? false;
     for (const s of sources) {
       if (s.date1904 !== date1904) warnings.add(`"${s.fileName}" counts dates from a different start year (1904 system), so its dates may be off by four years.`);
     }
     const sheets = plans.map((plan): SheetOut => {
-      if (plan.kind === 'plain') return buildPlain(plan.name, plan.headers, plan.rows, strings);
+      if (plan.kind === 'plain') return buildPlain(plan.name, plan.headers, plan.rows, strings, styles);
       if (plan.kind === 'stack') return buildStack(plan, (f) => open.get(f)!, styles, strings);
       const src = open.get(plan.file)!;
       return buildSheet(plan, src, styles.maps.get(src)!, strings);

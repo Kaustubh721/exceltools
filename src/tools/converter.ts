@@ -8,9 +8,11 @@ import { selectField, button, el, escapeHtml } from '../ui/controls';
 import { tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { renderSheetPanel } from '../ui/datapanel';
 import { openDataPanel, closeDataPanel, setCrumb } from '../app/shell';
-import { parseFile, serializeRows } from '../core/parser';
+import { parseFile } from '../core/parser';
+import { headerField } from '../ui/headerpick';
+import { buildSheet } from '../ui/deliver';
+import { handOver } from '../ui/checks';
 import { resolveSource } from '../core/source';
-import { downloadBlob, withExtension } from '../core/fileio';
 import type { Workbook, ExportFormat, SheetData } from '../core/types';
 
 const FORMATS: { value: ExportFormat; label: string }[] = [
@@ -54,18 +56,22 @@ function reset(body: HTMLElement): void {
   );
 }
 
+const sheetLabel = (s: SheetData): string => `Sheet: ${s.name} (${s.totalRows} rows)`;
+
 function renderConfig(body: HTMLElement, fileName: string, wb: Workbook): void {
   body.innerHTML = '';
 
   // Sources = plain sheets + any native Excel Tables (which get a column setup).
   const sourceOpts = [
-    ...wb.sheets.map((s, i) => ({ value: `s${i}`, label: `Sheet: ${s.name} (${s.totalRows} rows)` })),
+    ...wb.sheets.map((s, i) => ({ value: `s${i}`, label: sheetLabel(s) })),
     ...wb.tables.map((t, i) => ({ value: `t${i}`, label: `Table: ${t.name} (${t.grid.length - 1} rows)` })),
   ];
   const { wrap: srcWrap, select: srcSel } = selectField('Source', sourceOpts, 's0');
   const { wrap: fmtWrap, select: fmtSel } = selectField('Output format', FORMATS.map((f) => ({ value: f.value, label: f.label })), 'csv');
 
   const setupHost = el('div', { class: 'setup-cards' });
+  const headHost = el('span');
+  const checks = el('div');
   const gridHost = el('div', { class: 'grid-host' });
   let setup: SourceSetup | null = null;
 
@@ -97,12 +103,20 @@ function renderConfig(body: HTMLElement, fileName: string, wb: Workbook): void {
 
   const onSourceChange = () => {
     const v = srcSel.value;
-    setupHost.innerHTML = '';
+    setupHost.innerHTML = headHost.innerHTML = checks.innerHTML = '';
     if (v.startsWith('t')) {
       setup = tableSetupCard(wb.tables[Number(v.slice(1))]);
       setupHost.append(setup.el);
     } else {
       setup = null;
+      const i = Number(v.slice(1));
+      headHost.append(
+        headerField(wb.sheets[i], (s) => {
+          wb.sheets[i] = s;
+          srcSel.selectedOptions[0].textContent = sheetLabel(s);
+          onSourceChange();
+        }),
+      );
     }
     renderPreview();
     showPanel();
@@ -112,9 +126,12 @@ function renderConfig(body: HTMLElement, fileName: string, wb: Workbook): void {
   const convertBtn = button('Convert & download', async () => {
     try {
       const sheet = currentSheet();
-      const { blob, ext } = await serializeRows(sheet, fmtSel.value as ExportFormat);
-      downloadBlob(blob, withExtension(fileName, ext));
-      toast(`Converted "${sheet.name}" → .${ext}`, 'success', 3500);
+      const format = fmtSel.value as ExportFormat;
+      const out = await buildSheet(sheet, format, fileName.replace(/\.[^.]+$/, ''));
+      toast(`Converted "${sheet.name}" → ${out.name}`, 'success', 3500);
+      // A table's columns can be renamed, dropped or retyped in its setup card,
+      // so its rows are what that card resolved to, not the sheet as read.
+      await handOver(checks, { inputs: [sheet], results: [sheet], steps: [`Converted ${setup ? 'table' : 'sheet'} "${sheet.name}" to ${format.toUpperCase()}`] }, out);
     } catch (e) {
       toast(`Conversion failed: ${msg(e)}`, 'error', 8000);
     }
@@ -130,7 +147,7 @@ function renderConfig(body: HTMLElement, fileName: string, wb: Workbook): void {
   ]);
 
   setCrumb(fileName);
-  body.append(head, el('div', { class: 'config-bar' }, [srcWrap, fmtWrap, convertBtn]), setupHost, gridHost);
+  body.append(head, el('div', { class: 'config-bar' }, [srcWrap, headHost, fmtWrap, convertBtn]), checks, setupHost, gridHost);
   onSourceChange();
 }
 

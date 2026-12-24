@@ -16,6 +16,7 @@ import { createSourceBar } from '../ui/toolchrome';
 import { openDataPanel, setCrumb, setHelpExtra, setAppStatus } from '../app/shell';
 import { tableActions, imageActions } from '../ui/resultactions';
 import { tableSetupCard, type SourceSetup } from '../ui/source-setup';
+import { headerField } from '../ui/headerpick';
 import { parseFile, serializeWorkbook } from '../core/parser';
 import { resolveSource, prepareSheet } from '../core/source';
 import { downloadBlob, pickFiles } from '../core/fileio';
@@ -264,10 +265,23 @@ function renderSetup(): void {
     include.checked = true;
     const name = el('input', { class: 'field-input col-name' }) as HTMLInputElement;
     name.value = wanted[i] ?? p.defaultName.replace(/\.[^.]+$/, '');
+    const meta = el('span', { class: 'file-meta' });
+    const headHost = el('span');
+    const showHeader = () => {
+      meta.textContent = `${p.sheet.headers.length} cols · ${p.sheet.totalRows.toLocaleString()} rows`;
+      headHost.replaceChildren(
+        headerField(p.sheet, (s) => {
+          p.sheet = s;
+          showHeader();
+        }, `Header row in ${p.source}`),
+      );
+    };
+    showHeader();
     const row = el('div', { class: 'col-row sheet-stage-row' }, [
       el('label', { class: 'checkbox' }, [include, el('span', { class: 'col-src' }, [p.source + (p.sheet.name !== p.source ? ` › ${p.sheet.name}` : '')])]),
       name,
-      el('span', { class: 'file-meta' }, [`${p.sheet.headers.length} cols · ${p.sheet.totalRows.toLocaleString()} rows`]),
+      headHost,
+      meta,
     ]);
     return { p, include, name, row };
   });
@@ -356,6 +370,7 @@ function renderSetup(): void {
           el('div', { class: 'col-row sheet-stage-row col-row-head' }, [
             el('span', {}, ['Include · source']),
             el('span', {}, ['Table name']),
+            el('span', {}, ['Header row']),
             el('span', {}, ['Size']),
           ]),
           ...sheetRows.map((r) => r.row),

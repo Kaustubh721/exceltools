@@ -11,6 +11,8 @@ import mvp_wasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url';
 import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url';
 import eh_wasm from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import eh_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
+import { figure } from './transform';
+import { isoToSerial } from './dates';
 import type { SheetData, CellValue } from './types';
 
 let dbPromise: Promise<duckdb.AsyncDuckDB> | null = null;
@@ -45,23 +47,39 @@ export function tableIdent(label: string, used: Set<string>): string {
 }
 
 /**
- * Register a parsed sheet as a DuckDB table. The data goes in via CSV +
- * read_csv_auto so DuckDB infers column types (numbers become numbers, etc.).
+ * Load a sheet as a table. Returns the column names used, which differ from the
+ * sheet's own only where it repeats one: SQL cannot tell two "Amount"s apart.
  */
-export async function registerSheet(tableName: string, sheet: SheetData): Promise<void> {
-  const db = await getDB();
-  const csv = toCSV(sheet);
-  const fileName = `${tableName}.csv`;
-  await db.registerFileText(fileName, csv);
-  const conn = await db.connect();
-  try {
-    await conn.query(
-      `CREATE OR REPLACE TABLE "${esc(tableName)}" AS ` +
-        `SELECT * FROM read_csv_auto('${fileName}', header=true, sample_size=-1)`,
-    );
-  } finally {
-    await conn.close();
-  }
+export async function registerSheet(tableName: string, sheet: SheetData): Promise<string[]> {
+  const headers = distinctNames(sheet.headers);
+  // Types come from sqlType, not from the engine's own CSV sniffing: left to
+  // itself it reads the code "00123" as 123, and picks a day/month order for
+  // "03-04-2025" without saying so.
+  await load(tableName, { ...sheet, headers }, headers.map((_, i) => sqlType(sheet.rows.map((r) => r[i] ?? null))));
+  return headers;
+}
+
+/** Amount, amount → Amount, amount (2). SQL ignores case in column names. */
+export function distinctNames(headers: string[]): string[] {
+  const used = new Set<string>();
+  return headers.map((h) => {
+    let name = h;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${h} (${n})`;
+    used.add(name.toLowerCase());
+    return name;
+  });
+}
+
+/** The narrowest type every value in a column fits without losing anything. */
+export function sqlType(values: CellValue[]): 'BIGINT' | 'DOUBLE' | 'BOOLEAN' | 'DATE' | 'TIMESTAMP' | 'VARCHAR' {
+  const filled = values.filter((v) => v !== null && v !== undefined && v !== '');
+  if (!filled.length) return 'VARCHAR';
+  if (filled.every((v) => typeof v === 'boolean')) return 'BOOLEAN';
+  const nums = filled.map(figure);
+  if (nums.every((n) => n !== null)) return nums.every((n) => Number.isSafeInteger(n)) && filled.every((v) => /^-?\d+$/.test(String(v).trim())) ? 'BIGINT' : 'DOUBLE';
+  const dates = filled.map(isoToSerial);
+  if (dates.every((d) => d !== null)) return dates.some((d) => d!.hasTime) ? 'TIMESTAMP' : 'DATE';
+  return 'VARCHAR';
 }
 
 /**
@@ -72,11 +90,13 @@ export async function registerSheet(tableName: string, sheet: SheetData): Promis
  * types under our strict CSP (Arrow's codegen needs eval, which CSP forbids).
  */
 export async function insertTable(tableName: string, sheet: SheetData): Promise<void> {
+  await load(tableName, sheet, sheet.headers.map((_, i) => columnDuckType(sheet.rows.map((r) => r[i] ?? null))));
+}
+
+async function load(tableName: string, sheet: SheetData, types: string[]): Promise<void> {
   const db = await getDB();
-  const types = sheet.headers.map((_, i) => columnDuckType(sheet.rows.map((r) => r[i] ?? null)));
-  const csv = toCSV(sheet);
   const fileName = `${tableName}.csv`;
-  await db.registerFileText(fileName, csv);
+  await db.registerFileText(fileName, toCSV(sheet));
   const selects = sheet.headers
     .map((h, i) => (types[i] === 'VARCHAR' ? `"${esc(h)}"` : `CAST("${esc(h)}" AS ${types[i]}) AS "${esc(h)}"`))
     .join(', ');
@@ -84,7 +104,7 @@ export async function insertTable(tableName: string, sheet: SheetData): Promise<
   try {
     await conn.query(
       `CREATE OR REPLACE TABLE "${esc(tableName)}" AS ` +
-        `SELECT ${selects} FROM read_csv_auto('${fileName}', header=true, all_varchar=true, sample_size=-1)`,
+        `SELECT ${selects} FROM read_csv('${fileName}', header=true, all_varchar=true, delim=',', quote='"', escape='"')`,
     );
   } finally {
     await conn.close();
@@ -119,7 +139,7 @@ export async function runQuery(sql: string): Promise<QueryOutcome> {
     const headers = table.schema.fields.map((f) => f.name);
     const rows: CellValue[][] = [];
     for (const row of table.toArray()) {
-      rows.push(headers.map((h) => normalize((row as Record<string, unknown>)[h])));
+      rows.push(table.schema.fields.map((f) => normalize((row as Record<string, unknown>)[f.name], f.type)));
     }
     return {
       sheet: { name: 'Result', headers, rows, totalRows: rows.length },
@@ -175,8 +195,7 @@ export async function sampleRows(tables: string[], limit: number): Promise<Map<s
   try {
     for (const t of tables) {
       const res = await conn.query(`SELECT * FROM "${esc(t)}" LIMIT ${Math.max(1, Math.floor(limit))}`);
-      const headers = res.schema.fields.map((f) => f.name);
-      out.set(t, res.toArray().map((row) => headers.map((h) => normalize((row as Record<string, unknown>)[h]))));
+      out.set(t, res.toArray().map((row) => res.schema.fields.map((f) => normalize((row as Record<string, unknown>)[f.name], f.type))));
     }
   } finally {
     await conn.close();
@@ -244,13 +263,29 @@ export async function resetTables(): Promise<void> {
 
 // Convert Arrow/DuckDB cell values into plain JS primitives for the grid and
 // downstream serialization.
-function normalize(v: unknown): CellValue {
+function normalize(v: unknown, type: unknown): CellValue {
   if (v === null || v === undefined) return null;
+  const kind = String(type);
+  // A DECIMAL arrives as a bare whole number in 32-bit words, with the position
+  // of its point held by the column type. Printed as it comes, 1.25 reads as 125.
+  if (kind.startsWith('Decimal') && ArrayBuffer.isView(v)) {
+    const words = v as Uint32Array;
+    let n = 0n;
+    for (let i = words.length - 1; i >= 0; i--) n = (n << 32n) | BigInt(words[i]);
+    n = BigInt.asIntN(words.length * 32, n);
+    const { scale } = type as { scale: number };
+    const digits = String(n < 0n ? -n : n).padStart(scale + 1, '0');
+    const at = digits.length - scale;
+    return Number(`${n < 0n ? '-' : ''}${digits.slice(0, at)}.${digits.slice(at)}`);
+  }
+  // Arrow hands dates over as milliseconds; only the column type says so.
+  if (/^(Date|Timestamp)/.test(kind) && (typeof v === 'number' || typeof v === 'bigint')) {
+    return new Date(Number(v)).toISOString().slice(0, 19).replace('T', ' ').replace(' 00:00:00', '');
+  }
   if (typeof v === 'bigint') {
     // Keep exact integers as numbers when safe, else fall back to string.
     return v >= BigInt(Number.MIN_SAFE_INTEGER) && v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v.toString();
   }
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
   if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') return v;
   return String(v);
 }
@@ -258,10 +293,13 @@ function normalize(v: unknown): CellValue {
 function toCSV(sheet: SheetData): string {
   // Named apart from the module's `esc`, which quotes SQL identifiers — two
   // escapers with the same name and different rules is a bug waiting to happen.
+  // A blank in a one-column table would otherwise be a blank line, which is
+  // skipped, and the row lost.
+  const blank = sheet.headers.length === 1 ? '""' : '';
   const csvField = (v: CellValue) => {
-    if (v === null || v === undefined) return '';
+    if (v === null || v === undefined || v === '') return blank;
     const s = String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    return /[",\n\r]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const head = sheet.headers.map(csvField).join(',');
   const body = sheet.rows.map((r) => sheet.headers.map((_, i) => csvField(r[i] ?? null)).join(',')).join('\n');

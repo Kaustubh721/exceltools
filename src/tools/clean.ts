@@ -6,27 +6,22 @@ import { createDropzone } from '../ui/dropzone';
 import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
 import { noticeIfPlain } from '../ui/formatnotice';
+import { headerField } from '../ui/headerpick';
+import { cleanControls, CLEAN_DEFAULTS } from '../ui/cleanrules';
+import { buildSheet } from '../ui/deliver';
+import { handOver } from '../ui/checks';
 import { el, button, selectField } from '../ui/controls';
-import { parseFile, serializeRows } from '../core/parser';
-import { downloadBlob, withExtension } from '../core/fileio';
-import { cleanSheet, type CleanOptions, type CleanResult, type CaseMode } from '../core/transform';
+import { parseFile } from '../core/parser';
+import { describeClean } from '../core/recipe';
+import { cleanSheet, type CleanResult } from '../core/transform';
 import type { Workbook, SheetData, ExportFormat } from '../core/types';
 
 const PREVIEW_ROWS = 3000;
 
 let wb: Workbook | null = null;
 let fileName = 'data';
-
-// Sensible defaults: the safe, near-always-wanted fixes are on; case change and
-// number coercion (which alter values) start off.
-const opts: CleanOptions = {
-  trim: true,
-  collapseSpaces: true,
-  caseMode: 'none',
-  numbersFromText: false,
-  removeBlankRows: true,
-  removeBlankCols: false,
-};
+let sheetIdx = 0;
+const opts = { ...CLEAN_DEFAULTS };
 
 export function mountClean(root: HTMLElement): void {
   wb = null;
@@ -41,6 +36,7 @@ export function mountClean(root: HTMLElement): void {
         fileName = file.name;
         try {
           wb = await parseFile(file);
+          sheetIdx = 0;
           renderConfig(root);
         } catch (e) {
           toast(`Could not parse "${file.name}": ${msg(e)}`, 'error', 8000);
@@ -50,51 +46,32 @@ export function mountClean(root: HTMLElement): void {
   );
 }
 
-function toggle(key: keyof CleanOptions, label: string, hint: string): HTMLElement {
-  const input = el('input', { type: 'checkbox' });
-  input.checked = Boolean(opts[key]);
-  input.addEventListener('change', () => ((opts[key] as boolean) = input.checked));
-  return el('label', { class: 'clean-toggle' }, [
-    input,
-    el('span', { class: 'radio-label' }, [label]),
-    el('span', { class: 'radio-hint' }, [hint]),
-  ]);
-}
-
 function renderConfig(root: HTMLElement): void {
   const host = root.querySelector<HTMLElement>('#config')!;
   host.innerHTML = '';
+  root.querySelector<HTMLElement>('#result')!.innerHTML = '';
   if (!wb) return;
+  const { sheets } = wb;
 
   const { wrap: sheetWrap, select: sheetSel } = selectField(
     'Sheet',
-    wb.sheets.map((s, i) => ({ value: String(i), label: `${s.name} (${s.totalRows} rows)` })),
-    '0',
+    sheets.map((s, i) => ({ value: String(i), label: `${s.name} (${s.totalRows} rows)` })),
+    String(sheetIdx),
   );
-
-  const { wrap: caseWrap, select: caseSel } = selectField(
-    'Text case',
-    [
-      { value: 'none', label: 'Leave as-is' },
-      { value: 'lower', label: 'lowercase' },
-      { value: 'upper', label: 'UPPERCASE' },
-      { value: 'title', label: 'Title Case' },
-    ],
-    opts.caseMode,
-  );
-  caseSel.addEventListener('change', () => (opts.caseMode = caseSel.value as CaseMode));
-
-  const toggles = el('div', { class: 'clean-toggles' }, [
-    toggle('trim', 'Trim whitespace', 'remove leading/trailing spaces'),
-    toggle('collapseSpaces', 'Collapse inner spaces', 'multiple spaces → one'),
-    toggle('numbersFromText', 'Numbers from text', '"1,00,000", "(1,000)", "1000-", "₹500" → real numbers'),
-    toggle('removeBlankRows', 'Remove blank rows', 'drop fully empty rows'),
-    toggle('removeBlankCols', 'Remove blank columns', 'drop empty, unnamed columns'),
-  ]);
+  sheetSel.addEventListener('change', () => {
+    sheetIdx = Number(sheetSel.value);
+    renderConfig(root);
+  });
+  const headWrap = headerField(sheets[sheetIdx], (s) => {
+    sheets[sheetIdx] = s;
+    renderConfig(root);
+  });
+  const { caseField, toggles } = cleanControls(opts);
 
   const run = button('Clean & preview', () => {
-    const sheet = wb!.sheets[Number(sheetSel.value)];
-    renderResult(root, cleanSheet(sheet, opts));
+    // As it is now: the boxes may be changed before the download.
+    const { numbersFromText } = opts;
+    renderResult(root, sheets[sheetIdx], cleanSheet(sheets[sheetIdx], opts), describeClean(opts), numbersFromText);
   });
 
   host.append(
@@ -102,13 +79,13 @@ function renderConfig(root: HTMLElement): void {
       el('span', { class: 'wb-name' }, [fileName]),
       button('Open another', () => mountClean(root), 'btn-ghost'),
     ]),
-    el('div', { class: 'config-bar' }, [sheetWrap, caseWrap]),
+    el('div', { class: 'config-bar' }, [sheetWrap, headWrap, caseField]),
     el('div', { class: 'options-panel' }, [toggles]),
     el('div', { class: 'config-bar' }, [run]),
   );
 }
 
-function renderResult(root: HTMLElement, result: CleanResult): void {
+function renderResult(root: HTMLElement, input: SheetData, result: CleanResult, step: string, readText: boolean): void {
   const host = root.querySelector<HTMLElement>('#result')!;
   host.innerHTML = '';
 
@@ -143,12 +120,23 @@ function renderResult(root: HTMLElement, result: CleanResult): void {
     'xlsx',
   );
   const dlBtn = button('Download cleaned', async () => {
-    const { blob, ext } = await serializeRows(result.sheet, fmtSel.value as ExportFormat);
-    downloadBlob(blob, withExtension(fileName, `cleaned.${ext}`));
-    if (fmtSel.value === 'xlsx') noticeIfPlain([{ fileName, sheet: result.sheet }]);
-    toast(`Cleaned file downloaded (.${ext})`, 'success', 3000);
+    try {
+      const out = await buildSheet(result.sheet, fmtSel.value as ExportFormat, `${fileName.replace(/\.[^.]+$/, '')}.cleaned`);
+      if (fmtSel.value === 'xlsx') noticeIfPlain([{ fileName, sheet: result.sheet }]);
+      toast(`Cleaned file downloaded → ${out.name}`, 'success', 3000);
+      await handOver(checks, {
+        inputs: [input],
+        results: [result.sheet],
+        removed: [{ label: 'Removed as blank', count: result.rowsRemoved }],
+        readText,
+        steps: [step],
+      }, out);
+    } catch (e) {
+      toast(`Download failed: ${msg(e)}`, 'error', 8000);
+    }
   });
-  host.append(el('div', { class: 'config-bar' }, [fmtWrap, dlBtn]));
+  const checks = el('div');
+  host.append(el('div', { class: 'config-bar' }, [fmtWrap, dlBtn]), checks);
 
   const view: SheetData = { ...result.sheet, rows: result.sheet.rows.slice(0, PREVIEW_ROWS) };
   host.append(

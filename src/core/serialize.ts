@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import { neutralizeSheet } from './csvsafe';
 import { escapeHtml } from './escape';
 import { uniqueSheetName } from './sheetname';
+import { isoToSerial, DATE_FMT_ID, DATETIME_FMT_ID } from './dates';
 import type { SheetData, CellValue, ExportFormat } from './types';
 
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -22,6 +23,8 @@ export function serializeSheetTo(sheet: SheetData, format: ExportFormat): Serial
   // a formula. Those two get a sheet whose text cells are neutralised; .xlsx
   // does not need it (SheetJS writes these as string cells, which Excel never
   // evaluates) and the machine-readable formats must stay verbatim.
+  // rawNumbers: without it figures go out as Excel's General format shows them,
+  // cut to 11 digits — 123456789.12 loses its paise.
   const textSafe = (): XLSX.WorkSheet => {
     const safe = neutralizeSheet(sheet);
     return XLSX.utils.aoa_to_sheet([safe.headers, ...safe.rows] as CellValue[][]);
@@ -29,9 +32,9 @@ export function serializeSheetTo(sheet: SheetData, format: ExportFormat): Serial
 
   switch (format) {
     case 'csv':
-      return textBlob(XLSX.utils.sheet_to_csv(textSafe()), 'text/csv', 'csv');
+      return textBlob(XLSX.utils.sheet_to_csv(textSafe(), { rawNumbers: true }), 'text/csv', 'csv');
     case 'tsv':
-      return textBlob(XLSX.utils.sheet_to_csv(textSafe(), { FS: '\t' }), 'text/tab-separated-values', 'tsv');
+      return textBlob(XLSX.utils.sheet_to_csv(textSafe(), { FS: '\t', rawNumbers: true }), 'text/tab-separated-values', 'tsv');
     case 'html':
       return textBlob(toHtml(sheet), 'text/html', 'html');
     case 'json':
@@ -41,7 +44,7 @@ export function serializeSheetTo(sheet: SheetData, format: ExportFormat): Serial
     case 'xlsx':
     default: {
       const wb = XLSX.utils.book_new();
-      const ws = XLSX.utils.aoa_to_sheet([sheet.headers, ...sheet.rows] as CellValue[][]);
+      const ws = toWorksheet(sheet);
       XLSX.utils.book_append_sheet(wb, ws, sheet.name.slice(0, 31) || 'Sheet1');
       const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
       return { blob: new Blob([out], { type: XLSX_MIME }), mime: XLSX_MIME, ext: 'xlsx' };
@@ -49,12 +52,24 @@ export function serializeSheetTo(sheet: SheetData, format: ExportFormat): Serial
   }
 }
 
+/** Rows as a worksheet, with ISO date text written as real Excel dates. */
+function toWorksheet(sheet: SheetData): XLSX.WorkSheet {
+  const ws = XLSX.utils.aoa_to_sheet([sheet.headers, ...sheet.rows] as CellValue[][]);
+  sheet.rows.forEach((r, i) =>
+    r.forEach((v, c) => {
+      const d = isoToSerial(v);
+      if (d) ws[XLSX.utils.encode_cell({ r: i + 1, c })] = { t: 'n', v: d.serial, z: XLSX.SSF.get_table()[d.hasTime ? DATETIME_FMT_ID : DATE_FMT_ID] };
+    }),
+  );
+  return ws;
+}
+
 /** One multi-sheet .xlsx (used by Merge "as separate sheets"). */
 export function serializeSheetsToWorkbook(sheets: SheetData[]): Serialized {
   const wb = XLSX.utils.book_new();
   const used = new Set<string>();
   sheets.forEach((sheet, i) => {
-    const ws = XLSX.utils.aoa_to_sheet([sheet.headers, ...sheet.rows] as CellValue[][]);
+    const ws = toWorksheet(sheet);
     XLSX.utils.book_append_sheet(wb, ws, uniqueSheetName(sheet.name || `Sheet${i + 1}`, used));
   });
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
@@ -97,20 +112,25 @@ export function toMarkdown(sheet: SheetData): string {
 }
 
 /**
- * Rows as objects for JSON export. Duplicate headers are disambiguated rather
- * than allowed to overwrite each other — ERP-printed reports routinely repeat a
+ * The keys a JSON export uses. Duplicate headers are disambiguated rather than
+ * allowed to overwrite each other — ERP-printed reports routinely repeat a
  * column name, and losing one silently is worse than an ugly key.
  */
-export function rowsAsObjects(sheet: SheetData): Record<string, CellValue>[] {
+export function jsonKeys(headers: string[]): string[] {
   const keys: string[] = [];
   const used = new Set<string>();
-  for (const h of sheet.headers) {
+  for (const h of headers) {
     let key = h;
     let n = 2;
     while (used.has(key)) key = `${h}_${n++}`;
     used.add(key);
     keys.push(key);
   }
+  return keys;
+}
+
+export function rowsAsObjects(sheet: SheetData): Record<string, CellValue>[] {
+  const keys = jsonKeys(sheet.headers);
   return sheet.rows.map((r) => {
     const o: Record<string, CellValue> = {};
     keys.forEach((k, i) => (o[k] = r[i] ?? null));

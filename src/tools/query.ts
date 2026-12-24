@@ -8,6 +8,7 @@ import { openDataPanel, closeDataPanel } from '../app/shell';
 import { el, button, selectField } from '../ui/controls';
 import { createSourceBar } from '../ui/toolchrome';
 import { tableSetupCard, type SourceSetup } from '../ui/source-setup';
+import { headerField } from '../ui/headerpick';
 import { parseFile, serializeSheet } from '../core/parser';
 import { resolveSource } from '../core/source';
 import { downloadBlob } from '../core/fileio';
@@ -136,10 +137,23 @@ function renderSetup(root: HTMLElement): void {
     include.checked = true;
     const name = el('input', { class: 'field-input col-name' }) as HTMLInputElement;
     name.value = p.defaultName.replace(/\.[^.]+$/, '');
+    const meta = el('span', { class: 'file-meta' });
+    const headHost = el('span');
+    const showHeader = () => {
+      meta.textContent = `${p.sheet.headers.length} cols · ${p.sheet.totalRows.toLocaleString()} rows`;
+      headHost.replaceChildren(
+        headerField(p.sheet, (s) => {
+          p.sheet = s;
+          showHeader();
+        }, `Header row in ${p.source}`),
+      );
+    };
+    showHeader();
     const row = el('div', { class: 'col-row sheet-stage-row' }, [
       el('label', { class: 'checkbox' }, [include, el('span', { class: 'col-src' }, [p.source + (p.sheet.name !== p.source ? ` › ${p.sheet.name}` : '')])]),
       name,
-      el('span', { class: 'file-meta' }, [`${p.sheet.headers.length} cols · ${p.sheet.totalRows.toLocaleString()} rows`]),
+      headHost,
+      meta,
     ]);
     return { p, include, name, row };
   });
@@ -155,8 +169,8 @@ function renderSetup(root: HTMLElement): void {
       if (!r.include.checked) continue;
       try {
         const name = duck.tableIdent(r.name.value.trim() || r.p.defaultName, used);
-        await duck.registerSheet(name, r.p.sheet);
-        tables.push({ name, columns: r.p.sheet.headers, rows: r.p.sheet.totalRows, source: r.p.source });
+        const columns = await duck.registerSheet(name, r.p.sheet);
+        tables.push({ name, columns, rows: r.p.sheet.totalRows, source: r.p.source });
       } catch (e) {
         toast(`Could not register "${r.name.value}": ${msg(e)}`, 'error', 8000);
       }
@@ -192,6 +206,7 @@ function renderSetup(root: HTMLElement): void {
           el('div', { class: 'col-row sheet-stage-row col-row-head' }, [
             el('span', {}, ['Include · source']),
             el('span', {}, ['Table name']),
+            el('span', {}, ['Header row']),
             el('span', {}, ['Size']),
           ]),
           ...sheetRows.map((r) => r.row),

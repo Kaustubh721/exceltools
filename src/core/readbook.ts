@@ -3,10 +3,16 @@
 import * as XLSX from 'xlsx';
 import { extractTables } from './tables';
 import { isStyledWorkbook } from './styled';
+import { serialToIso } from './dates';
+import { textCell } from './textcell';
+import { headerNames } from './header';
 import type { SheetData, SheetOrigin, Workbook, TableDef, CellValue } from './types';
 
 export function parseWorkbook(buffer: ArrayBuffer, fileName: string, fileSize: number, previewRows?: number): Workbook {
-  const wb = XLSX.read(buffer, { type: 'array' });
+  const asText = isTextFile(new Uint8Array(buffer), fileName);
+  const wb = asText ? XLSX.read(decodeText(buffer), { type: 'string', raw: true }) : XLSX.read(buffer, { type: 'array', cellNF: true });
+  const date1904 = Boolean(wb.Workbook?.WBProps?.date1904);
+  for (const name of wb.SheetNames) settleCells(wb.Sheets[name], asText, date1904);
   const styled = isStyledWorkbook(new Uint8Array(buffer));
   const sheets: SheetData[] = wb.SheetNames.map((name) => {
     const ws = wb.Sheets[name];
@@ -22,10 +28,7 @@ export function parseWorkbook(buffer: ArrayBuffer, fileName: string, fileSize: n
     const headerRow = (aoa[0] as CellValue[] | undefined) ?? [];
     const width = aoa.reduce((m, r) => Math.max(m, r.length), 0);
 
-    const headers = Array.from({ length: width }, (_, i) => {
-      const h = headerRow[i];
-      return h === null || h === undefined || h === '' ? XLSX.utils.encode_col(i) : String(h);
-    });
+    const headers = headerNames(headerRow, width);
 
     let dataRows = aoa.slice(1) as CellValue[][];
     if (previewRows !== undefined && dataRows.length > previewRows) {
@@ -44,6 +47,51 @@ export function parseWorkbook(buffer: ArrayBuffer, fileName: string, fileSize: n
 
   const tables = extractTableDefs(wb, buffer);
   return { fileName, fileSize, sheets, tables };
+}
+
+/** CSV, TSV and HTML-dressed-as-.xls: cells carry no type, only characters. */
+function isTextFile(b: Uint8Array, fileName: string): boolean {
+  if ((b[0] === 0x50 && b[1] === 0x4b) || (b[0] === 0xd0 && b[1] === 0xcf)) return false; // zip, or old .xls
+  if (/\.(csv|tsv|txt)$/i.test(fileName)) return true;
+  return /<(?:table|html)\b/i.test(new TextDecoder().decode(b.subarray(0, 4096)));
+}
+
+/** UTF-8 if it is valid UTF-8, else the Windows encoding old exports use. Left to
+ *  the library, a file with no byte-order mark turns "₹" into "â‚¹". */
+export function decodeText(buffer: ArrayBuffer): string {
+  const b = new Uint8Array(buffer);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(b);
+  } catch {
+    return new TextDecoder('windows-1252').decode(b);
+  }
+}
+
+/** Give each cell the value the user sees it as: dates as dates, and in text
+ *  files only the numbers that are safely numbers (see textcell.ts). */
+function settleCells(ws: XLSX.WorkSheet, asText: boolean, date1904: boolean): void {
+  const dateFormats = new Map<string, boolean>();
+  for (const ref in ws) {
+    if (ref[0] === '!') continue;
+    const cell = ws[ref] as XLSX.CellObject;
+    if (asText) {
+      if (cell.t !== 's') continue;
+      const v = textCell(String(cell.v));
+      if (typeof v !== 'string') cell.t = typeof v === 'number' ? 'n' : 'b';
+      cell.v = v as XLSX.CellObject['v'];
+    } else if (cell.t === 'n' && typeof cell.z === 'string') {
+      let isDate = dateFormats.get(cell.z);
+      if (isDate === undefined) dateFormats.set(cell.z, (isDate = XLSX.SSF.is_date(cell.z)));
+      const iso = isDate ? serialToIso(cell.v as number, cell.z, date1904) : null;
+      if (iso) {
+        cell.t = 's';
+        cell.v = iso;
+        delete cell.z; // or it is taken for a date format waiting to be applied
+      }
+    }
+  }
 }
 
 /**
