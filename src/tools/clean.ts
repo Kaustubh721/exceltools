@@ -5,8 +5,9 @@
 import { createDropzone } from '../ui/dropzone';
 import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
+import { noticeIfPlain } from '../ui/formatnotice';
 import { el, button, selectField } from '../ui/controls';
-import { parseFile, serializeSheet } from '../core/parser';
+import { parseFile, serializeRows } from '../core/parser';
 import { downloadBlob, withExtension } from '../core/fileio';
 import { cleanSheet, type CleanOptions, type CleanResult, type CaseMode } from '../core/transform';
 import type { Workbook, SheetData, ExportFormat } from '../core/types';
@@ -142,8 +143,9 @@ function renderResult(root: HTMLElement, result: CleanResult): void {
     'xlsx',
   );
   const dlBtn = button('Download cleaned', async () => {
-    const { blob, ext } = await serializeSheet(result.sheet, fmtSel.value as ExportFormat);
+    const { blob, ext } = await serializeRows(result.sheet, fmtSel.value as ExportFormat);
     downloadBlob(blob, withExtension(fileName, `cleaned.${ext}`));
+    if (fmtSel.value === 'xlsx') noticeIfPlain([{ fileName, sheet: result.sheet }]);
     toast(`Cleaned file downloaded (.${ext})`, 'success', 3000);
   });
   host.append(el('div', { class: 'config-bar' }, [fmtWrap, dlBtn]));

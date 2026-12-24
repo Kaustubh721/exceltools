@@ -2,11 +2,17 @@
 // SheetJS here — these operate on already-parsed SheetData, so they stay fast,
 // testable, and free of the heavy parser bundle.
 import { numberFromText, looksNumericButUnparsed } from './numtext';
-import type { SheetData, CellValue } from './types';
+import type { SheetData, SheetOrigin, CellValue } from './types';
 
 export interface NamedSheet {
   source: string; // file or sheet label, used for provenance
   sheet: SheetData;
+}
+
+/** The origin of a subset of a sheet's rows, given their indexes in it. */
+function pickOrigin(sheet: SheetData, kept: number[]): { origin?: SheetOrigin } {
+  const o = sheet.origin;
+  return o ? { origin: { ...o, rowNums: kept.map((i) => o.rowNums[i]) } } : {};
 }
 
 // ---- Merge -----------------------------------------------------------------
@@ -17,6 +23,24 @@ export interface NamedSheet {
  * prepends a "Source" column recording which input each row came from.
  */
 export function mergeStack(inputs: NamedSheet[], addSource: boolean): SheetData {
+  const { headers: headerOrder, colIndex } = stackColumns(inputs);
+  const headers = addSource ? ['Source', ...headerOrder] : [...headerOrder];
+  const rows: CellValue[][] = [];
+
+  inputs.forEach(({ source, sheet }, i) => {
+    for (const r of sheet.rows) {
+      const out: CellValue[] = addSource ? [source] : [];
+      for (const ci of colIndex[i]) out.push(ci === -1 ? null : r[ci] ?? null);
+      rows.push(out);
+    }
+  });
+
+  return { name: 'Merged', headers, rows, totalRows: rows.length };
+}
+
+/** The union of the inputs' headers, and where each input keeps each of them
+ *  (-1 = it has no such column). */
+export function stackColumns(inputs: NamedSheet[]): { headers: string[]; colIndex: number[][] } {
   const headerOrder: string[] = [];
   const seen = new Set<string>();
   for (const { sheet } of inputs) {
@@ -28,20 +52,7 @@ export function mergeStack(inputs: NamedSheet[], addSource: boolean): SheetData 
     }
   }
 
-  const headers = addSource ? ['Source', ...headerOrder] : [...headerOrder];
-  const rows: CellValue[][] = [];
-
-  for (const { source, sheet } of inputs) {
-    // Map each master header to this sheet's column index once, up front.
-    const colIndex = headerOrder.map((h) => sheet.headers.indexOf(h));
-    for (const r of sheet.rows) {
-      const out: CellValue[] = addSource ? [source] : [];
-      for (const ci of colIndex) out.push(ci === -1 ? null : r[ci] ?? null);
-      rows.push(out);
-    }
-  }
-
-  return { name: 'Merged', headers, rows, totalRows: rows.length };
+  return { headers: headerOrder, colIndex: inputs.map(({ sheet }) => headerOrder.map((h) => sheet.headers.indexOf(h))) };
 }
 
 // ---- Split -----------------------------------------------------------------
@@ -75,16 +86,22 @@ function cellText(v: CellValue): string {
 
 /** Bucket rows by a caller-supplied key, preserving first-seen group order. */
 function groupRows(sheet: SheetData, keyOf: (row: CellValue[]) => string): SplitPart[] {
-  const groups = new Map<string, CellValue[][]>();
-  for (const r of sheet.rows) {
+  const groups = new Map<string, number[]>();
+  sheet.rows.forEach((r, i) => {
     const key = keyOf(r);
     let bucket = groups.get(key);
     if (!bucket) groups.set(key, (bucket = []));
-    bucket.push(r);
-  }
-  return [...groups.entries()].map(([key, rows]) => ({
+    bucket.push(i);
+  });
+  return [...groups.entries()].map(([key, kept]) => ({
     key,
-    sheet: { name: toSheetName(key), headers: sheet.headers, rows, totalRows: rows.length },
+    sheet: {
+      name: toSheetName(key),
+      headers: sheet.headers,
+      rows: kept.map((i) => sheet.rows[i]),
+      totalRows: kept.length,
+      ...pickOrigin(sheet, kept),
+    },
   }));
 }
 
@@ -178,7 +195,13 @@ export function splitByRows(sheet: SheetData, size: number): SplitPart[] {
     const to = start + rows.length;
     parts.push({
       key: `rows_${from}-${to}`,
-      sheet: { name: `${from}-${to}`, headers: sheet.headers, rows, totalRows: rows.length },
+      sheet: {
+        name: `${from}-${to}`,
+        headers: sheet.headers,
+        rows,
+        totalRows: rows.length,
+        ...pickOrigin(sheet, rows.map((_, i) => start + i)),
+      },
     });
   }
   return parts;
@@ -321,11 +344,12 @@ export function dedupeByKeys(
   }
   const duplicateGroups = [...counts.values()].filter((n) => n > 1).length;
 
-  let out: CellValue[][];
+  let kept: number[];
+  const all = sheet.rows.map((_, i) => i);
   if (keep === 'first') {
     const seen = new Set<string>();
-    out = sheet.rows.filter((r) => {
-      const k = sig(r);
+    kept = all.filter((i) => {
+      const k = sig(sheet.rows[i]);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
@@ -335,11 +359,12 @@ export function dedupeByKeys(
     const lastIndex = new Map<string, number>();
     sheet.rows.forEach((r, i) => lastIndex.set(sig(r), i));
     const keepIdx = new Set(lastIndex.values());
-    out = sheet.rows.filter((_, i) => keepIdx.has(i));
+    kept = all.filter((i) => keepIdx.has(i));
   }
+  const out = kept.map((i) => sheet.rows[i]);
 
   return {
-    sheet: { ...sheet, rows: out, totalRows: out.length },
+    sheet: { ...sheet, rows: out, totalRows: out.length, ...pickOrigin(sheet, kept) },
     kept: out.length,
     removed: sheet.rows.length - out.length,
     duplicateGroups,
@@ -414,11 +439,27 @@ export function cleanSheet(sheet: SheetData, opts: CleanOptions): CleanResult {
   let headers = [...sheet.headers];
   let rows = sheet.rows.map((r) => r.map(transformCell));
 
+  let kept = rows.map((_, i) => i);
   let rowsRemoved = 0;
   if (opts.removeBlankRows) {
     const before = rows.length;
-    rows = rows.filter((r) => r.some((c) => c !== null && c !== undefined && String(c).trim() !== ''));
+    kept = kept.filter((i) => rows[i].some((c) => c !== null && c !== undefined && String(c).trim() !== ''));
+    rows = kept.map((i) => rows[i]);
     rowsRemoved = before - rows.length;
+  }
+
+  let origin = sheet.origin;
+  if (origin) {
+    const { firstCol, rowNums } = origin;
+    const edits = rows.map((r, n) => {
+      const before = sheet.rows[kept[n]];
+      let changed: Map<number, CellValue> | undefined;
+      r.forEach((v, c) => {
+        if (v !== before[c]) (changed ??= new Map()).set(c + firstCol, v);
+      });
+      return changed;
+    });
+    origin = { ...origin, rowNums: kept.map((i) => rowNums[i]), edits };
   }
 
   let colsRemoved = 0;
@@ -433,11 +474,12 @@ export function cleanSheet(sheet: SheetData, opts: CleanOptions): CleanResult {
     if (colsRemoved > 0) {
       headers = keepCol.map((i) => headers[i]);
       rows = rows.map((r) => keepCol.map((i) => r[i] ?? null));
+      if (origin) origin = { ...origin, cols: keepCol.map((i) => i + origin!.firstCol) };
     }
   }
 
   return {
-    sheet: { ...sheet, headers, rows, totalRows: rows.length },
+    sheet: { ...sheet, headers, rows, totalRows: rows.length, ...(origin && { origin }) },
     cellsChanged,
     rowsRemoved,
     colsRemoved,

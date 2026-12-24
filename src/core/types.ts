@@ -1,4 +1,5 @@
 // Shared types across the shell, core, and workers.
+import type { SheetPlan } from './styleplan';
 
 /** A single parsed sheet: header row + data rows, all as strings/primitives. */
 export interface SheetData {
@@ -9,6 +10,21 @@ export interface SheetData {
   rows: CellValue[][];
   /** Total row count before any preview truncation. */
   totalRows: number;
+  /** Where these rows came from, when the file's formatting can be carried over. */
+  origin?: SheetOrigin;
+}
+
+/** Ties each row back to its place in the source .xlsx, so an export can copy
+ *  the original cells instead of rebuilding them from bare values. */
+export interface SheetOrigin {
+  file?: File; // attached on the main thread; the worker reads it again on export
+  sheetName: string;
+  headerRow: number; // 1-based, as Excel numbers them
+  firstCol: number; // 0-based sheet column of headers[0]
+  rowNums: number[]; // 1-based source row of each entry in `rows`
+  cols?: number[]; // 0-based sheet columns still present; absent = all
+  /** Per row: sheet column → new value, for cells a tool has changed. */
+  edits?: (Map<number, CellValue> | undefined)[];
 }
 
 export type CellValue = string | number | boolean | null;
@@ -59,10 +75,12 @@ export type ExportFormat = 'xlsx' | 'csv' | 'tsv' | 'json' | 'md' | 'html';
 export type WorkerRequest =
   | { id: number; kind: 'parse'; buffer: ArrayBuffer; fileName: string; fileSize: number; previewRows?: number }
   | { id: number; kind: 'serialize'; sheet: SheetData; format: ExportFormat }
-  | { id: number; kind: 'serializeWorkbook'; sheets: SheetData[] };
+  | { id: number; kind: 'serializeWorkbook'; sheets: SheetData[] }
+  | { id: number; kind: 'serializeStyled'; books: SheetPlan[][] };
 
 export type WorkerResponse =
   | { id: number; ok: true; kind: 'parse'; workbook: Workbook }
   | { id: number; ok: true; kind: 'serialize'; blob: Blob; mime: string; ext: string }
   | { id: number; ok: true; kind: 'serializeWorkbook'; blob: Blob; mime: string; ext: string }
+  | { id: number; ok: true; kind: 'serializeStyled'; blobs: Blob[]; warnings: string[] }
   | { id: number; ok: false; error: string };

@@ -5,8 +5,10 @@
 import { createDropzone } from '../ui/dropzone';
 import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
+import { noticeIfPlain } from '../ui/formatnotice';
 import { el, button, selectField, radioGroup } from '../ui/controls';
-import { parseFile, serializeSheet, serializeWorkbook } from '../core/parser';
+import { parseFile, serializeSheet, serializeStyled, serializeWorkbook } from '../core/parser';
+import { hasFormatting, planStack, planWhole } from '../core/styleplan';
 import { downloadBlob } from '../core/fileio';
 import { mergeStack, type NamedSheet } from '../core/transform';
 import type { ExportFormat, SheetData } from '../core/types';
@@ -149,12 +151,26 @@ async function runMerge(format: ExportFormat): Promise<void> {
     toast('Add at least one file first.', 'warning');
     return;
   }
+  // Inputs without readable formatting (CSV, .xls) still merge; they go in plain.
+  const styled = loaded.some((ns) => hasFormatting(ns.sheet));
+  const report = (warnings: string[]) => warnings.forEach((w) => toast(w, 'warning', 9000));
   try {
-    if (mode === 'stack') {
+    if (mode === 'stack' && styled && format === 'xlsx') {
+      const { blobs, warnings } = await serializeStyled([[planStack(loaded, addSource)]]);
+      downloadBlob(blobs[0], 'merged.xlsx');
+      toast(`Merged ${loaded.length} sheet(s) → merged.xlsx`, 'success', 3500);
+      report(warnings);
+    } else if (mode === 'stack') {
       const merged = mergeStack(loaded, addSource);
       const { blob, ext } = await serializeSheet(merged, format);
       downloadBlob(blob, `merged.${ext}`);
       toast(`Merged ${loaded.length} sheet(s) → merged.${ext}`, 'success', 3500);
+    } else if (styled) {
+      const plans = loaded.map((ns, i) => planWhole(ns.sheet, sheetName(ns.source, i)));
+      const { blobs, warnings } = await serializeStyled([plans]);
+      downloadBlob(blobs[0], 'merged.xlsx');
+      toast(`Merged into one workbook with ${plans.length} sheet(s)`, 'success', 3500);
+      report(warnings);
     } else {
       const sheets: SheetData[] = loaded.map((ns, i) => ({
         ...ns.sheet,
@@ -164,6 +180,7 @@ async function runMerge(format: ExportFormat): Promise<void> {
       downloadBlob(blob, `merged.${ext}`);
       toast(`Merged into one workbook with ${sheets.length} sheet(s)`, 'success', 3500);
     }
+    if (mode === 'sheets' || format === 'xlsx') noticeIfPlain(loaded.map((ns) => ({ fileName: ns.source.replace(/#.*$/, ''), sheet: ns.sheet })));
   } catch (e) {
     toast(`Merge failed: ${msg(e)}`, 'error', 8000);
   }

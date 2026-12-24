@@ -4,9 +4,12 @@
 import * as XLSX from 'xlsx';
 import { neutralizeSheet } from './csvsafe';
 import { escapeHtml } from './escape';
+import { uniqueSheetName } from './sheetname';
 import type { SheetData, CellValue, ExportFormat } from './types';
 
-const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+export { uniqueSheetName };
 
 export interface Serialized {
   blob: Blob;
@@ -56,19 +59,6 @@ export function serializeSheetsToWorkbook(sheets: SheetData[]): Serialized {
   });
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
   return { blob: new Blob([out], { type: XLSX_MIME }), mime: XLSX_MIME, ext: 'xlsx' };
-}
-
-/** Excel forbids `: \ / ? * [ ]` in sheet names and caps them at 31 chars. */
-export function uniqueSheetName(name: string, used: Set<string>): string {
-  const base = name.replace(/[:\\/?*[\]]/g, '_').slice(0, 31) || 'Sheet';
-  let candidate = base;
-  let n = 2;
-  while (used.has(candidate.toLowerCase())) {
-    const suffix = `_${n++}`;
-    candidate = base.slice(0, 31 - suffix.length) + suffix;
-  }
-  used.add(candidate.toLowerCase());
-  return candidate;
 }
 
 /**

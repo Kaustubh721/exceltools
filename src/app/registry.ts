@@ -63,7 +63,7 @@ export const TOOLS: ToolDef[] = [
       'Stack rows to append them into one sheet, or keep each as a separate sheet.',
       'Select Merge & download.',
     ],
-    helpNote: 'Row stacking aligns columns by header name, so files with the same headers combine cleanly.',
+    helpNote: 'Row stacking aligns columns by header name, so files with the same headers combine cleanly. Excel output keeps the formatting of .xlsx files; formulas become values.',
     mount: async (root) => (await import('../tools/merge')).mountMerge(root),
   },
   {
@@ -80,7 +80,7 @@ export const TOOLS: ToolDef[] = [
       'Custom grouping lets you name the file each value goes to, collapsing many values into a few files.',
       'Select Split & download — you get a single .zip of the pieces.',
     ],
-    helpNote: 'Rows the rule cannot key are never dropped — they collect in (blank) or (unmatched), and the count is shown before you download.',
+    helpNote: 'Rows the rule cannot key are never dropped — they collect in (blank) or (unmatched), and the count is shown before you download. Excel output keeps the formatting of .xlsx files; formulas become values.',
     mount: async (root) => (await import('../tools/split')).mountSplit(root),
   },
   {
@@ -110,7 +110,7 @@ export const TOOLS: ToolDef[] = [
       'Trim and case options normalise text; numbers-from-text turns figures stored as text into real numbers — Indian grouping ("1,00,000"), accounting negatives ("(1,000)"), ERP trailing minus ("1000-") and currency marks ("₹500"). Anything ambiguous is left alone and counted, because a figure left as text is silently missing from every total.',
       'Select Clean & preview, then download.',
     ],
-    helpNote: 'Cleaning makes lookups, merges and comparisons reliable.',
+    helpNote: 'Cleaning makes lookups, merges and comparisons reliable. Excel output keeps the formatting of .xlsx files; formulas become values.',
     mount: async (root) => (await import('../tools/clean')).mountClean(root),
   },
   {
@@ -125,7 +125,7 @@ export const TOOLS: ToolDef[] = [
       'Choose whether to keep the first or last occurrence.',
       'Select Remove duplicates, then download.',
     ],
-    helpNote: 'Key matching ignores surrounding spaces and case, so "Acme" and "acme " count as the same.',
+    helpNote: 'Key matching ignores surrounding spaces and case, so "Acme" and "acme " count as the same. Excel output keeps the formatting of .xlsx files; formulas become values.',
     mount: async (root) => (await import('../tools/dedupe')).mountDedupe(root),
   },
   {

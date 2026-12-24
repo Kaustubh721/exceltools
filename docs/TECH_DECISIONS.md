@@ -247,6 +247,22 @@ instead of `[]`. For a reconciliation, nothing found is frequently the answer;
 it should not look like a failure. The pandas path already carried the column
 names in that case, so they are shown.
 
+## Decision 15 — formatted exports copy the source XML
+
+SheetJS community reads values but not styles, so every `.xlsx` the tools wrote
+came out bare. ExcelJS was the obvious library to add. It was rejected: it loads
+the whole workbook as objects and rewrites it, which costs memory on large dumps
+and adds a dependency tree to a suite whose pitch is that it can be audited.
+
+Instead the parser records which source row each data row came from
+(`SheetOrigin`), the tools pass that along, and `src/core/styled.ts` copies the
+matching `<row>` and `<c>` elements into a new package. It uses `fflate`, which
+was already here. A split into 500 files takes about as long as it did before.
+
+The source `File` is read again at export instead of being held in memory. If it
+was changed on disk in the meantime, the browser refuses the read and the user
+is asked to add it again.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

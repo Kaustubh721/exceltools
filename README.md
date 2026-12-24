@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Nine tools
-> live, plus native Excel Table import. 178 unit + 51 E2E tests in CI.
+> live, plus native Excel Table import. 222 unit + 64 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -45,6 +45,10 @@ fails if any request leaves the origin ([`docs/SECURITY.md`](docs/SECURITY.md)).
 | **Query (SQL)** | *(SQL engine)* Stage, rename and register sheets/tables, then run SQL — joins, filters, aggregation |
 | **Python notebook** | *(Python engine)* Notebook cells in the browser — pandas, matplotlib charts, `.ipynb` save/load, no Python install. Built for people who don't write Python: see below |
 | **Pivot** | *(SQL engine)* Group-by + aggregate summaries (Sum/Avg/Count/Min/Max) |
+
+Merge, Split, Clean, Dedupe and Convert **keep the source formatting** when an
+`.xlsx` file goes out as Excel. Formulas become values. Details and limits:
+[`docs/FIDELITY.md`](docs/FIDELITY.md).
 
 ### Query workflow (built for non-engineers)
 
@@ -185,9 +189,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **178 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **222 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **51 E2E tests**
+  error translation, draft storage and syntax highlighting — and **64 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -213,8 +217,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 111 unit tests (Vitest)
-npm run test:e2e   # 41 E2E tests (Playwright, against the production build)
+npm run test       # 222 unit tests (Vitest)
+npm run test:e2e   # 64 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```

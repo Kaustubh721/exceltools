@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { unzipSync } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import { xlsxBase64, xlsxSheets, dropXlsx, gridRows } from './helpers';
+import { styledXlsx } from '../fixtures/styled';
 
 const JAN = xlsxBase64([['ID', 'Name', 'Amount'], [1, 'Alice', 100], [2, 'Bob', 200]]);
 const FEB = xlsxBase64([['ID', 'Name', 'Amount'], [3, 'Carol', 300], [4, 'Dave', 400]]);
@@ -319,3 +320,33 @@ test('Pivot: group-by aggregate on DuckDB', async ({ page }) => {
     ['3', 'Ops', '1450'],
   ]);
 });
+
+// Formatting survives the whole path: drop, worker parse, re-read, download.
+const styledB64 = () => Buffer.from(styledXlsx()).toString('base64');
+const part = (zip: Uint8Array, path: string) => new TextDecoder().decode(unzipSync(zip)[path]);
+
+test('Split: each file keeps the source formatting', async ({ page }) => {
+  await page.goto('/#/tool/split');
+  await dropXlsx(page, '.dropzone', 'dump.xlsx', styledB64());
+  await page.waitForSelector('.config-bar');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download")')]);
+  const files = unzipSync(new Uint8Array(await readDownload(dl)));
+  expect(Object.keys(files).sort()).toEqual(['Acme.xlsx', 'Beta.xlsx']);
+  expect(part(files['Beta.xlsx'], 'xl/styles.xml')).toContain('dd-mmm-yyyy');
+  expect(part(files['Beta.xlsx'], 'xl/worksheets/sheet1.xml')).toContain('<c r="B2" s="2">');
+  expect(part(files['Beta.xlsx'], 'xl/sharedStrings.xml')).not.toContain('Acme');
+});
+
+for (const mode of ['stack', 'sheets']) {
+  test(`Merge (${mode}): keeps the source formatting`, async ({ page }) => {
+    await page.goto('/#/tool/merge');
+    await dropXlsx(page, '.dropzone', 'jan.xlsx', styledB64());
+    await dropXlsx(page, '.dropzone', 'feb.xlsx', styledB64());
+    await expect(page.locator('.file-row')).toHaveCount(2);
+    await page.check(`input[name="merge-mode"][value="${mode}"]`);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Merge & download")')]);
+    const zip = new Uint8Array(await readDownload(dl));
+    expect(part(zip, 'xl/styles.xml')).toContain('dd-mmm-yyyy');
+    expect(XLSX.read(zip).SheetNames).toEqual(mode === 'stack' ? ['Merged'] : ['jan', 'feb']);
+  });
+}

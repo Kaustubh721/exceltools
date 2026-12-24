@@ -4,8 +4,10 @@
 // Each piece is written as .xlsx or .csv.
 import { createDropzone } from '../ui/dropzone';
 import { toast } from '../ui/toast';
+import { noticeIfPlain } from '../ui/formatnotice';
 import { el, button, selectField, radioGroup } from '../ui/controls';
-import { parseFile, serializeSheet } from '../core/parser';
+import { parseFile, serializeSheet, serializeStyled } from '../core/parser';
+import { hasFormatting, planRows, planWhole } from '../core/styleplan';
 import { downloadBlob } from '../core/fileio';
 import {
   splitByColumn,
@@ -27,7 +29,12 @@ type Mode = 'column' | 'rows' | 'sheet' | 'derived' | 'group';
 // Show the commonest and let the rest fall through to the unassigned rule.
 const GROUP_LIST_CAP = 300;
 
+// Formatted parts are built this many at a time, so a split into thousands of
+// files neither holds them all in the worker nor runs into its time limit.
+const BATCH = 250;
+
 let wb: Workbook | null = null;
+let fileName = 'data';
 let baseName = 'data';
 let sheetIdx = 0;
 let mode: Mode = 'column';
@@ -49,6 +56,7 @@ export function mountSplit(root: HTMLElement): void {
       onWarning: (m) => toast(m, 'warning', 7000),
       onFiles: async (files) => {
         const file = files[0];
+        fileName = file.name;
         baseName = file.name.replace(/\.[^.]+$/, '') || 'data';
         try {
           wb = await parseFile(file);
@@ -298,13 +306,25 @@ async function runSplit(): Promise<void> {
   try {
     const entries: ZipEntry[] = [];
     const used = new Set<string>();
-    for (const part of parts) {
-      const { blob, ext } = await serializeSheet(part.sheet, outFormat);
-      entries.push({ name: `${uniqueName(safe(part.key), ext, used)}`, data: await blobToBytes(blob) });
+    const add = async (part: SplitPart, blob: Blob, ext: string) =>
+      entries.push({ name: uniqueName(safe(part.key), ext, used), data: await blobToBytes(blob) });
+    if (outFormat === 'xlsx' && parts.some((p) => hasFormatting(p.sheet))) {
+      const plan = mode === 'sheet' ? planWhole : planRows;
+      for (let i = 0; i < parts.length; i += BATCH) {
+        const batch = parts.slice(i, i + BATCH);
+        const { blobs } = await serializeStyled(batch.map((p) => [plan(p.sheet)]));
+        for (const [k, part] of batch.entries()) await add(part, blobs[k], 'xlsx');
+      }
+    } else {
+      for (const part of parts) {
+        const { blob, ext } = await serializeSheet(part.sheet, outFormat);
+        await add(part, blob, ext);
+      }
     }
     const zip = makeZip(entries);
     downloadBlob(zip, `${baseName}_split.zip`);
     toast(`Split into ${entries.length} file(s) → ${baseName}_split.zip`, 'success', 3500);
+    if (outFormat === 'xlsx') noticeIfPlain(parts.map((p) => ({ fileName, sheet: p.sheet })));
   } catch (e) {
     toast(`Split failed: ${msg(e)}`, 'error', 8000);
   }

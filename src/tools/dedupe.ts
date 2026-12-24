@@ -4,8 +4,9 @@
 import { createDropzone } from '../ui/dropzone';
 import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
+import { noticeIfPlain } from '../ui/formatnotice';
 import { el, button, selectField, radioGroup, checkboxList } from '../ui/controls';
-import { parseFile, serializeSheet } from '../core/parser';
+import { parseFile, serializeRows } from '../core/parser';
 import { downloadBlob, withExtension } from '../core/fileio';
 import { dedupeByKeys, type DedupeResult } from '../core/transform';
 import type { Workbook, SheetData, ExportFormat } from '../core/types';
@@ -112,8 +113,9 @@ function renderResult(root: HTMLElement, result: DedupeResult, format: ExportFor
   );
 
   const dlBtn = button('Download result', async () => {
-    const { blob, ext } = await serializeSheet(result.sheet, format);
+    const { blob, ext } = await serializeRows(result.sheet, format);
     downloadBlob(blob, withExtension(fileName, `deduped.${ext}`));
+    if (format === 'xlsx') noticeIfPlain([{ fileName, sheet: result.sheet }]);
     toast(`Deduped file downloaded (.${ext})`, 'success', 3000);
   });
   host.append(el('div', { class: 'config-bar' }, [dlBtn]));

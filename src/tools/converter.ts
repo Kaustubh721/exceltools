@@ -8,7 +8,7 @@ import { selectField, button, el, escapeHtml } from '../ui/controls';
 import { tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { renderSheetPanel } from '../ui/datapanel';
 import { openDataPanel, closeDataPanel, setCrumb } from '../app/shell';
-import { parseFile, serializeSheet } from '../core/parser';
+import { parseFile, serializeRows } from '../core/parser';
 import { resolveSource } from '../core/source';
 import { downloadBlob, withExtension } from '../core/fileio';
 import type { Workbook, ExportFormat, SheetData } from '../core/types';
@@ -112,7 +112,7 @@ function renderConfig(body: HTMLElement, fileName: string, wb: Workbook): void {
   const convertBtn = button('Convert & download', async () => {
     try {
       const sheet = currentSheet();
-      const { blob, ext } = await serializeSheet(sheet, fmtSel.value as ExportFormat);
+      const { blob, ext } = await serializeRows(sheet, fmtSel.value as ExportFormat);
       downloadBlob(blob, withExtension(fileName, ext));
       toast(`Converted "${sheet.name}" → .${ext}`, 'success', 3500);
     } catch (e) {
