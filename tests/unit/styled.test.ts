@@ -138,6 +138,13 @@ describe('formatted merge', () => {
     expect(styles).toContain(`numFmtId="${id}" formatCode="0.000"`);
   });
 
+  it('keeps a second column of the same name', async () => {
+    const a = load().sheets[0];
+    const twice = { ...a, headers: ['Vendor', 'Amount', 'Amount'] };
+    const rows = rowsOf(await build(planStack([{ source: 'a', sheet: twice }], false)));
+    expect(rows[1]).toEqual(['Acme', 45658, 100]);
+  });
+
   it('takes plain inputs alongside formatted ones', async () => {
     const csv: SheetData = { name: 'c', headers: ['Vendor', 'Extra'], rows: [['R&D <x>', 5]], totalRows: 1 };
     const rows = rowsOf(await build(planStack([{ source: 'c', sheet: csv }, { source: 'a', sheet: load().sheets[0] }], false)));

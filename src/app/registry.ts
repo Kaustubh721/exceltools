@@ -63,7 +63,7 @@ export const TOOLS: ToolDef[] = [
       'Stack rows to append them into one sheet, or keep each as a separate sheet.',
       'Select Merge & download.',
     ],
-    helpNote: 'Row stacking aligns columns by header name, so files with the same headers combine cleanly. Excel output keeps the formatting of .xlsx files; formulas become values.',
+    helpNote: 'Row stacking aligns columns by header name, so files with the same headers combine cleanly. If a file repeats a column name, every copy is kept, first with first and second with second. Excel output keeps the formatting of .xlsx files; formulas become values.',
     mount: async (root) => (await import('../tools/merge')).mountMerge(root),
   },
   {

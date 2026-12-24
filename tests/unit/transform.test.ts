@@ -310,3 +310,25 @@ describe('cleanSheet — figures that stayed as text', () => {
     expect(r.numbersUnconverted).toBe(0);
   });
 });
+
+describe('mergeStack with repeated column names', () => {
+  const input = (source: string, headers: string[], ...rows: (string | number)[][]) => ({
+    source,
+    sheet: { name: source, headers, rows, totalRows: rows.length },
+  });
+
+  it('keeps every column, matching repeats by occurrence', () => {
+    const out = mergeStack(
+      [input('a', ['ID', 'Amount'], [1, 10]), input('b', ['Amount', 'ID', 'Amount'], [20, 2, 21]), input('c', ['ID', 'Amount', 'Amount'], [3, 30, 31])],
+      false,
+    );
+    expect(out.headers).toEqual(['ID', 'Amount', 'Amount']);
+    expect(out.rows).toEqual([[1, 10, null], [2, 20, 21], [3, 30, 31]]);
+  });
+
+  it('does not confuse an input column called Source with the added one', () => {
+    const out = mergeStack([input('a', ['Source', 'ID'], ['SAP', 1])], true);
+    expect(out.headers).toEqual(['Source', 'Source', 'ID']);
+    expect(out.rows).toEqual([['a', 'SAP', 1]]);
+  });
+});

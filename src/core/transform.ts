@@ -19,7 +19,8 @@ function pickOrigin(sheet: SheetData, kept: number[]): { origin?: SheetOrigin } 
 
 /**
  * Stack multiple sheets into one, aligning columns by header NAME (not
- * position). Columns absent from a given sheet are filled with null. Optionally
+ * position). Columns absent from a given sheet are filled with null, and repeated
+ * names are kept apart (see stackColumns). Optionally
  * prepends a "Source" column recording which input each row came from.
  */
 export function mergeStack(inputs: NamedSheet[], addSource: boolean): SheetData {
@@ -38,21 +39,31 @@ export function mergeStack(inputs: NamedSheet[], addSource: boolean): SheetData 
   return { name: 'Merged', headers, rows, totalRows: rows.length };
 }
 
-/** The union of the inputs' headers, and where each input keeps each of them
- *  (-1 = it has no such column). */
+/**
+ * The union of the inputs' headers, and where each input keeps each of them
+ * (-1 = it has no such column).
+ *
+ * A name that repeats within a sheet is matched by occurrence: the first
+ * "Amount" lines up with the first "Amount" elsewhere, the second with the
+ * second. Matching on the name alone would drop every repeat without a word.
+ */
 export function stackColumns(inputs: NamedSheet[]): { headers: string[]; colIndex: number[][] } {
-  const headerOrder: string[] = [];
-  const seen = new Set<string>();
-  for (const { sheet } of inputs) {
-    for (const h of sheet.headers) {
-      if (!seen.has(h)) {
-        seen.add(h);
-        headerOrder.push(h);
-      }
-    }
-  }
-
-  return { headers: headerOrder, colIndex: inputs.map(({ sheet }) => headerOrder.map((h) => sheet.headers.indexOf(h))) };
+  const headers: string[] = [];
+  const slots = new Map<string, number[]>(); // name → output column of each occurrence
+  const placed = inputs.map(({ sheet }) => {
+    const seen = new Map<string, number>();
+    const at = new Map<number, number>(); // output column → this sheet's column
+    sheet.headers.forEach((h, c) => {
+      const nth = seen.get(h) ?? 0;
+      seen.set(h, nth + 1);
+      let cols = slots.get(h);
+      if (!cols) slots.set(h, (cols = []));
+      if (nth === cols.length) cols.push(headers.push(h) - 1);
+      at.set(cols[nth], c);
+    });
+    return at;
+  });
+  return { headers, colIndex: placed.map((at) => headers.map((_, i) => at.get(i) ?? -1)) };
 }
 
 // ---- Split -----------------------------------------------------------------
