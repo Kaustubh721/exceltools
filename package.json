@@ -20,7 +20,7 @@
     "fflate": "^0.8.2",
     "pdfjs-dist": "^6.2.108",
     "pyodide": "^314.0.2",
-    "xlsx": "0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.1",

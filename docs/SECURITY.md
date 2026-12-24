@@ -6,7 +6,7 @@ states what that means technically and how it is enforced and tested.
 > **Getting it approved?** [`SECURITY-APPROVAL.md`](SECURITY-APPROVAL.md) is the
 > same material written for a reviewing partner and an IT administrator, with
 > checks they can run themselves and an honest register of what is still open.
-> It currently discloses one open issue: the `xlsx` advisories in its §5.
+> The `xlsx` advisories it used to disclose are closed (its §5).
 
 ## Data flow
 
@@ -90,7 +90,7 @@ All self-hosted; none loaded from a CDN at runtime.
 
 | Package | Pinned | Role |
 | --- | --- | --- |
-| `xlsx` (SheetJS) | `0.18.5` | Parse/serialize spreadsheets |
+| `xlsx` (SheetJS) | `0.20.3`, from `cdn.sheetjs.com` | Parse/serialize spreadsheets |
 | `fflate` | `^0.8.2` | Zip multi-file outputs |
 | `@duckdb/duckdb-wasm` | `^1.29.0` | In-browser SQL engine |
 | `pdfjs-dist` | `^6.2.108` | Read the text layer of PDFs (PDF tables tool) |

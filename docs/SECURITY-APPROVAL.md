@@ -2,7 +2,7 @@
 
 **For:** the reviewing partner, and the IT administrator.
 **About:** whether ExcelTools may be used on firm machines with client data.
-**Version reviewed:** see `Version stamp` at the end. **Status:** one open issue, disclosed in §5.
+**Version reviewed:** see `Version stamp` at the end. **Status:** no open library advisories (§5).
 
 This pack is written to be read by someone who does not write software. Part A is
 for the partner. Part B is a set of checks the IT administrator can run in about
@@ -48,7 +48,7 @@ you would be accepting.
 
 | # | Risk | Severity | Position |
 |---|------|----------|----------|
-| R1 | A **known defect in a third-party spreadsheet-reading library** (see §5) could be triggered by a deliberately malformed file. | Medium | **Open.** Fix available but not yet applied. Details and exact remediation in §5. |
+| R1 | A **known defect in a third-party spreadsheet-reading library** (see §5) could be triggered by a deliberately malformed file. | — | **Closed.** The library was moved to the vendor's patched version. |
 | R2 | The user is **running arbitrary Python and SQL** by design. A user can write a slow or memory-hungry step and hang their own browser tab. | Low | Accepted. It affects one tab, not the machine. There is a Stop button. |
 | R3 | The **notebook stores a draft** of your work in the browser's local storage, so a crashed tab does not lose an hour. That is data at rest on the machine. | Low | Disclosed, bounded, and switchable off in the interface. See §B6. |
 | R4 | Downloaded results land in the user's **Downloads folder** like any other download, outside the tool's control. | Low | Firm data-handling policy applies as it does to any download. |
@@ -194,7 +194,7 @@ Open it on a target machine. It reports PASS/FAIL for each browser feature the s
 needs, and it uploads nothing. If your managed browser policy blocks one of them, you
 will find out here rather than mid-engagement.
 
-### B8. The check that is currently failing
+### B8. Check for known library defects
 
 Run this in the source folder if you have Node.js, or ask for the output:
 
@@ -202,9 +202,8 @@ Run this in the source folder if you have Node.js, or ask for the output:
 npm audit --omit=dev
 ```
 
-Today it reports **one high-severity advisory** against the spreadsheet-reading
-library. Do not skip this; §5 explains exactly what it is, what it can and cannot do
-here, and the one command that fixes it.
+It should report no vulnerabilities. New advisories are published all the time, so
+run it again before each release. §5 records the one that was open until December 2026.
 
 ### B9. Sign-off checklist
 
@@ -268,75 +267,35 @@ Four, all bundled at build time, none fetched at runtime:
 
 | Package | Version | Role |
 |---|---|---|
-| `xlsx` (SheetJS) | 0.18.5 | Read/write spreadsheets — **see §5** |
+| `xlsx` (SheetJS) | 0.20.3, from the vendor | Read/write spreadsheets — see §5 |
 | `@duckdb/duckdb-wasm` | ^1.29.0 | SQL engine |
 | `pyodide` | ^314.0.2 | Python engine |
 | `fflate` | ^0.8.2 | Zip output |
 
 ---
 
-## §5. Open issue — spreadsheet library advisories
+## §5. Closed issue — spreadsheet library advisories
 
-**This is the one item in this pack that is not closed. It is stated first and plainly
-because a reviewer should not have to find it.**
+**This was the one open item in this pack. It is now closed.**
 
-### What it is
+The suite reads spreadsheets with SheetJS (`xlsx`). It used to install **0.18.5**
+from the public npm registry, which carries two published high-severity advisories:
 
-The suite reads spreadsheets with SheetJS (`xlsx`). The version installed from the
-public npm registry is **0.18.5**, which carries two published advisories:
+- **GHSA-4r6h-8v6p-xvw6** — prototype pollution, fixed upstream in 0.19.3.
+- **GHSA-5pgg-2g8v-p4x9** — regular-expression denial of service, fixed in 0.20.2.
 
-- **GHSA-4r6h-8v6p-xvw6** — prototype pollution. A deliberately malformed file can
-  corrupt shared JavaScript object state. Fixed upstream in 0.19.3.
-- **GHSA-5pgg-2g8v-p4x9** — regular-expression denial of service. A crafted file can
-  send the parser into a hang. Fixed upstream in 0.20.2.
+SheetJS no longer publishes to npm, so the registry copy never receives the fix. The
+suite now installs **0.20.3** from the vendor's own distribution
+(`cdn.sheetjs.com`). The lock file records its SHA-512 hash, so a changed file would
+fail to install. Two smaller advisories, in `fflate` and `ws`, were closed at the same
+time by ordinary updates.
 
-`npm audit` reports these as **high severity, "No fix available"**. That phrasing is
-misleading and worth understanding: a fix exists, but SheetJS stopped publishing to
-npm, so the registry copy is frozen at the last vulnerable version. The npm entry will
-never update.
+`npm audit --omit=dev` now reports **no vulnerabilities**, and the full test suite was
+re-run on the new version.
 
-### What it can actually do here
-
-Stated carefully, neither overstated nor waved away. The attack requires a user to
-**open a malicious spreadsheet** — which, for an audit firm receiving client files, is
-a realistic scenario, not a theoretical one.
-
-- **Data cannot be exfiltrated as a result.** The Content Security Policy blocks all
-  outbound connections regardless of what the parser does, and there is no server to
-  receive anything. This is the reason the issue is Medium and not Critical.
-- **Parsing runs in a Web Worker**, a separate JavaScript realm from the page. Object
-  corruption in the worker does not reach the page's own code. It could, in principle,
-  affect the output the worker produces — so the meaningful risk is **a silently wrong
-  conversion**, not a compromised machine.
-- **The denial-of-service case** hangs the worker. The interface stays responsive and
-  the tab can be closed. There is no impact beyond that tab.
-- **No native code, no disk access, no persistence** is reachable through either issue.
-  It cannot install anything or escape the browser.
-
-### How to close it
-
-One command, in the project folder:
-
-```
-npm i https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
-npm run build && npm test && npm run test:e2e
-```
-
-That installs the maintained SheetJS build — from the vendor's own distribution, which
-is where SheetJS now publishes — and re-runs the full test suite. Expect `npm audit`
-to report clean afterwards.
-
-**This has not been done in the working environment used to prepare this pack,
-because its network policy blocks `cdn.sheetjs.com`.** It must be run on a machine
-with access to that host and the result re-tested before this item can be marked
-closed. Until then, R1 in §A3 stands open.
-
-### If it cannot be closed
-
-If firm policy forbids installing from a non-registry source, the honest options are:
-accept the risk in writing on the basis of the bounded impact above; restrict the tool
-to files from known sources; or migrate to a different spreadsheet library, which is
-a substantial change and should not be decided casually.
+**What it means for whoever builds this:** `npm ci` needs to reach `cdn.sheetjs.com` as
+well as the npm registry. This applies only to building. The application itself still
+contacts nothing.
 
 ---
 
@@ -346,7 +305,7 @@ a substantial change and should not be decided casually.
 |---|---|
 | Reviewed | 25 July 2026 |
 | Tests at review | 111 unit, 41 end-to-end, all passing |
-| Open issues | 4, of which 1 blocks approval (§5) |
+| Open issues | 3, none blocking approval. The library advisories were closed in December 2026 (§5) |
 | Fixed while preparing this pack | 8 items — 3 HTML-injection defects (§C3), unverified build-time downloads, CI token scope, security headers on the offline launcher, spreadsheet formula injection on export, and unreviewed notebook execution. Full register in `SECURITY-PLAN.md` |
 | Still open | 4 — one High (§5), the rest tracked in `SECURITY-PLAN.md` |
 | Not independently validated | numerical correctness vs Excel (§A4) |

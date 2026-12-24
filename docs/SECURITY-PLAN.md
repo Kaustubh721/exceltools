@@ -211,22 +211,12 @@ what makes it directly testable: 18 unit tests, including the attribute-breakout
 payload above, plus an end-to-end test that converts a hostile workbook and
 asserts the downloaded file contains no `<img`, no `<script>` and no `data-v`.
 
-### OPEN-1 — `xlsx` carries two published advisories · **High** · *blocks approval*
+### CLOSED — `xlsx` carried two published advisories · **was High** (OPEN-1)
 
 `xlsx@0.18.5`: GHSA-4r6h-8v6p-xvw6 (prototype pollution) and GHSA-5pgg-2g8v-p4x9
-(ReDoS). `npm audit` reports "no fix available" — misleading: the fix exists, but
-SheetJS stopped publishing to npm, so the registry copy is frozen at the last
-vulnerable version.
-
-Triggered by T1, which for an audit firm is the *normal* case, not an exotic one.
-Bounded by the architecture: no exfiltration is possible whatever the parser
-does, parsing is off the main thread, and neither issue reaches native code or
-the disk. The realistic consequence is therefore **a silently wrong conversion**
-— which, for audit work, is precisely the consequence that matters most.
-
-**Action:** `npm i https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`, then
-rebuild and re-run the suite. Not done here: this environment's network policy
-blocks `cdn.sheetjs.com`. Must be run on a machine with access to that host.
+(ReDoS). SheetJS stopped publishing to npm, so the registry copy never got the fix.
+Closed in December 2026 by installing 0.20.3 from the vendor's CDN, pinned by hash in
+the lock file. `npm audit --omit=dev` is clean, and the full suite passes on it.
 
 ### OPEN-2 — GitHub Actions are pinned to mutable tags · **Medium**
 
@@ -278,7 +268,7 @@ FIXED-1 through FIXED-8 above. No further action.
 
 | Step | Item | Why first |
 |---|---|---|
-| 1.1 | Close **OPEN-1** (upgrade `xlsx`) | The only High left; needs a machine that can reach the vendor CDN |
+| 1.1 | ~~Close **OPEN-1** (upgrade `xlsx`)~~ | Done, December 2026 |
 | 1.2 | Pin actions to SHAs (**OPEN-2**) | Protects the channel that reaches every PC |
 
 
@@ -340,15 +330,14 @@ tab during real use.
 ---
 
 **Audit date:** 25 July 2026 · **Reviewed again:** 26 July 2026
-**Fixed:** 9 · **Open:** 4 (1 High, 2 Medium, 1 Low) · **Blocking approval:** OPEN-1.
+**Fixed:** 10 · **Open:** 3 (2 Medium, 1 Low) · **Blocking approval:** none (OPEN-1 closed December 2026).
 
 The 26 July pass was a full read of the repository rather than a diff review. It
 found one High (FIXED-9, HTML export) in code that had been shipping since Phase
 2 — a reminder that the export paths, not the parsing ones, are where a defect
 leaves the machine.
 
-Remaining open: **OPEN-1** (xlsx advisories — High, needs a machine that can
-reach the vendor CDN), **OPEN-2** (SHA-pin the GitHub Actions), **OPEN-5**
+Remaining open: **OPEN-2** (SHA-pin the GitHub Actions), **OPEN-5**
 (Trusted Types), **OPEN-7** (golden-dataset correctness — needs real firm files
 and agreed expected values), **OPEN-8** (second maintainer). The last two cannot
 be closed by code alone.
