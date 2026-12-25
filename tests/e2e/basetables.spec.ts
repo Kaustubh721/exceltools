@@ -123,7 +123,10 @@ test('Notebook: cleaning and checks survive saving and opening again', async ({ 
   const [xlsx] = await Promise.all([page.waitForEvent('download'), page.locator('.nb-toolbar button:has-text("Export")').click()]);
   await expect(page.locator('#nbchecks .checks-status')).toHaveText('All agree');
   await expect(page.locator('#nbchecks')).toContainText('Cleaning step 1');
-  expect(XLSX.read(await readFile(await xlsx.path())).Sheets['Step 1'].B2.v).toBe(1500);
+  await expect(page.locator('#nbchecks .checks-steps')).toContainText(/Exported at .* UTC by ExcelTools/);
+  const book = XLSX.read(await readFile(await xlsx.path()));
+  expect(book.SheetNames).toEqual(['Step 1']); // results only
+  expect(book.Sheets['Step 1'].B2.v).toBe(1500);
 
   const [saved] = await Promise.all([page.waitForEvent('download'), page.locator('.nb-toolbar button:has-text("Save")').click()]);
   const text = await readFile(await saved.path(), 'utf8');

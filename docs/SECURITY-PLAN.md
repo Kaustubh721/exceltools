@@ -176,10 +176,13 @@ before either, but Run all was one click away, which is exactly how T2 lands.
 
 ### FIXED-8 — Exports carried no provenance · *was: Medium (OPEN-6)*
 
-**Fixed.** A workbook export now leads with an *About this export* sheet naming
-the analysis, the build that produced it (`__APP_VERSION__` + build date, stamped
-at build time so it cannot go stale), the export timestamp, and the source tables
-with row counts. Saved `.ipynb` files carry the same build identity in metadata.
+**Fixed, then moved on screen.** A workbook export first carried an *About this
+export* sheet. That sheet was removed in December 2026 at the owner's request, so
+that an output holds only results. The same details are now in the Checks panel shown
+after an export: the analysis, the build that produced it (`__APP_VERSION__` + build
+date, stamped at build time so it cannot go stale), the export time, and the source
+files and tables with row counts. **The workbook itself no longer says where it came
+from**, so use *Copy as text* and file that beside it. Saved `.ipynb` files carry the same build identity in metadata.
 Not a vulnerability — a reperformance control, and reviewers ask for it.
 
 ### FIXED-9 — HTML export carried live markup out of a cell · *was: High*

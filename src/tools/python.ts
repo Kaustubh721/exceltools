@@ -1387,32 +1387,19 @@ async function exportWorkbook(): Promise<void> {
     return;
   }
   try {
-    // A workbook that goes into a file needs to say where it came from — which
-    // build, from which tables, when — or nobody can reperform it later.
-    const provenance: SheetData = {
-      name: 'About this export',
-      headers: ['Field', 'Value'],
-      rows: [
-        ['Analysis', state.title.trim() || '(unnamed)'],
-        ['Produced by', `ExcelTools ${__APP_VERSION__} (build ${__BUILD_DATE__})`],
-        ['Exported at', new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC'],
-        ['Source tables', state.registered.map((r) => `${r.name} (${r.sheet.totalRows.toLocaleString()} rows)`).join('; ') || '(none registered)'],
-        ['Result sheets', String(sheets.length)],
-        ['Note', 'Figures are the values computed by the steps in the notebook, not live formulas.'],
-      ],
-      totalRows: 6,
-    };
-    const all = [provenance, ...sheets];
-    const { blob, ext } = await serializeWorkbook(all);
+    const { blob, ext } = await serializeWorkbook(sheets);
     const name = `${baseFileName()}-results.${ext}`;
     const ran = state.cells.flatMap((c) => (c.execCount === undefined ? [] : [c.execCount]));
     const steps = [
       ran.every((n, i) => !i || n > ran[i - 1]) ? 'Steps were run from top to bottom' : 'Steps were not run from top to bottom. Use Run all to get results that can be repeated',
       ...stale.map((c) => `${stepOf(c)} was exported although the code or data changed after it ran`),
       ...tableSteps(state.registered),
+      // Which build, and when: what someone needs to do this again later. Shown
+      // with the checks, not added to the workbook.
+      `Exported${state.title.trim() ? ` from "${state.title.trim()}"` : ''} at ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC by ExcelTools ${__APP_VERSION__} (build ${__BUILD_DATE__}). Figures are values, not live formulas`,
     ];
     // Named by step: two results can each have a "Total".
-    const labelled = all.map((s) => ({ ...s, headers: s.headers.map((h) => `${s.name}: ${h}`) }));
+    const labelled = sheets.map((s) => ({ ...s, headers: s.headers.map((h) => `${s.name}: ${h}`) }));
     const host = q('#nbchecks');
     const panel = el('div');
     host.replaceChildren(panel, button('Close checks', () => host.replaceChildren(), 'btn-ghost'));
@@ -1423,7 +1410,7 @@ async function exportWorkbook(): Promise<void> {
         results: labelled,
         totals: true,
         sources: state.registered.map((r) => r.raw),
-        tallies: [...tableTallies(state.registered), { title: 'Results', lines: all.map((s) => ({ label: s.name, rows: s.rows.length })), ok: true }],
+        tallies: [...tableTallies(state.registered), { title: 'Results', lines: sheets.map((s) => ({ label: s.name, rows: s.rows.length })), ok: true }],
         findings,
         steps,
       },
