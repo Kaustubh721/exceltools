@@ -10,7 +10,14 @@ export type NotebookCellKind = 'code' | 'markdown';
 
 /** One rendered result under a code cell. Mirrors the engine's CellOut. */
 export type NotebookOutput =
-  | { type: 'table'; headers: string[]; rows: CellValue[][] }
+  | {
+      type: 'table';
+      headers: string[];
+      rows: CellValue[][];
+      /** Set when `rows` is only the first part: a saved notebook or draft keeps
+       *  a limited number, and that part must not pass for the whole result. */
+      totalRows?: number;
+    }
   | { type: 'image'; png: string }
   | { type: 'text'; text: string };
 
@@ -29,6 +36,8 @@ export interface NotebookCell {
   sourceHidden?: boolean;
   /** Results folded away. Round-trips as nbformat's `collapsed`. */
   outputsHidden?: boolean;
+  /** What changed after the last run, so the results shown no longer follow. */
+  stale?: 'code' | 'data';
   /** Wall-clock time of the last run, in ms. Ours; Jupyter ignores it. */
   elapsedMs?: number;
 }
@@ -112,7 +121,7 @@ function outputToIpynb(o: NotebookOutput): IpynbOutput {
       data: {
         'text/html': asLines(tableHtml(o.headers, rows)),
         'text/plain': asLines(tableText(o.headers, rows)),
-        [TABLE_MIME]: JSON.stringify({ headers: o.headers, rows, totalRows: o.rows.length }),
+        [TABLE_MIME]: JSON.stringify({ headers: o.headers, rows, totalRows: o.totalRows ?? o.rows.length }),
       },
     };
   }
@@ -124,9 +133,10 @@ function outputFromIpynb(o: IpynbOutput): NotebookOutput | null {
   const custom = data[TABLE_MIME];
   if (typeof custom === 'string' || Array.isArray(custom)) {
     try {
-      const parsed = JSON.parse(asText(custom)) as { headers?: string[]; rows?: CellValue[][] };
+      const parsed = JSON.parse(asText(custom)) as { headers?: string[]; rows?: CellValue[][]; totalRows?: number };
       if (Array.isArray(parsed.headers) && Array.isArray(parsed.rows)) {
-        return { type: 'table', headers: parsed.headers, rows: parsed.rows };
+        const cut = typeof parsed.totalRows === 'number' && parsed.totalRows > parsed.rows.length;
+        return { type: 'table', headers: parsed.headers, rows: parsed.rows, ...(cut && { totalRows: parsed.totalRows }) };
       }
     } catch {
       /* fall through to the standard mimes */
@@ -160,7 +170,9 @@ export function toIpynb(cells: NotebookCell[], title?: string): string {
       const metadata: Record<string, unknown> = {};
       if (c.sourceHidden) metadata.jupyter = { source_hidden: true };
       if (c.outputsHidden) metadata.collapsed = true;
-      if (c.elapsedMs !== undefined) metadata.exceltools = { elapsedMs: Math.round(c.elapsedMs) };
+      if (c.elapsedMs !== undefined || c.stale) {
+        metadata.exceltools = { ...(c.elapsedMs !== undefined && { elapsedMs: Math.round(c.elapsedMs) }), ...(c.stale && { stale: c.stale }) };
+      }
       if (c.kind === 'markdown') return { cell_type: 'markdown', metadata, source: asLines(c.source) };
       const outputs: IpynbOutput[] = [];
       if (c.stdout) outputs.push({ output_type: 'stream', name: 'stdout', text: asLines(c.stdout) });
@@ -207,11 +219,12 @@ export function fromIpynb(json: string): NotebookCell[] {
       const meta = (c.metadata ?? {}) as {
         collapsed?: boolean;
         jupyter?: { source_hidden?: boolean };
-        exceltools?: { elapsedMs?: number };
+        exceltools?: { elapsedMs?: number; stale?: unknown };
       };
       if (meta.jupyter?.source_hidden) cell.sourceHidden = true;
       if (meta.collapsed) cell.outputsHidden = true;
       if (typeof meta.exceltools?.elapsedMs === 'number') cell.elapsedMs = meta.exceltools.elapsedMs;
+      if (meta.exceltools?.stale === 'code' || meta.exceltools?.stale === 'data') cell.stale = meta.exceltools.stale;
       if (cell.kind === 'markdown') return cell;
       if (typeof c.execution_count === 'number') cell.execCount = c.execution_count;
       const stdout: string[] = [];

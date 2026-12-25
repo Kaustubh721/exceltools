@@ -122,6 +122,11 @@ export interface Run {
   readText?: boolean;
   /** For tools whose output is a report on the rows, not the rows themselves. */
   tallies?: Tally[];
+  /** With `tallies`: compare column totals as well. Off for a report whose
+   *  columns are not those of its inputs. */
+  totals?: boolean;
+  /** The files behind the inputs, where the inputs are not themselves files. */
+  sources?: SheetData[];
   steps: string[];
 }
 
@@ -186,7 +191,7 @@ export function buildEvidence(run: Run, written: Measure | null): Evidence {
   let columnsChecked = 0;
   const find = (m: Measure, label: string) => m.columns.find((c) => c.label === label);
   const labels = [...new Set([...before.columns, ...after.columns].map((c) => c.label))];
-  for (const label of run.tallies ? [] : labels) {
+  for (const label of run.tallies && !run.totals ? [] : labels) {
     const [i, r, o] = [find(before, label), find(taken, label), find(after, label)];
     if (!i?.figures && !i?.unread && !o?.figures) continue;
     columnsChecked++;
@@ -208,7 +213,7 @@ export function buildEvidence(run: Run, written: Measure | null): Evidence {
   const tallies = run.tallies ? [...run.tallies, reopened] : [rows];
   return {
     ok: tallies.every((t) => t.ok) && lines.every((l) => l.state !== 'bad'),
-    sources: run.inputs.map((s) => ({ file: s.source, sheet: s.name, rows: s.rows.length, titleRows: s.titleRows ?? 0 })),
+    sources: (run.sources ?? run.inputs).map((s) => ({ file: s.source, sheet: s.name, rows: s.rows.length, titleRows: s.titleRows ?? 0 })),
     tallies,
     totals: lines,
     columnsChecked,

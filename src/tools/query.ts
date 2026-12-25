@@ -178,7 +178,7 @@ function renderSetup(root: HTMLElement): void {
     for (const s of setups) {
       const spec = s.getSpec();
       try {
-        const sheet = resolveSource(s.def, spec);
+        const sheet = resolveSource(s.def, spec, (note) => toast(note, 'warning', 10_000));
         const name = duck.tableIdent(spec.name, used);
         await duck.insertTable(name, sheet);
         tables.push({ name, columns: sheet.headers, rows: sheet.totalRows, source: `table: ${s.def.name}` });

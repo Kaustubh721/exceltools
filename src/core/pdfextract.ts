@@ -28,9 +28,11 @@ let lib: PdfJs | null = null;
  *  the intended behaviour. */
 async function getLib(): Promise<PdfJs> {
   if (lib) return lib;
-  const mod = await import('pdfjs-dist');
+  // The "legacy" build carries stand-ins for JavaScript newer than about a year.
+  // The normal one fails on the older Chrome and Edge many offices still run.
+  const mod = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as PdfJs;
   mod.GlobalWorkerOptions.workerPort = new Worker(
-    new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url),
+    new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url),
     { type: 'module' },
   );
   lib = mod;

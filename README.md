@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Eleven tools
-> live, plus native Excel Table import. 274 unit + 75 E2E tests in CI.
+> live, plus native Excel Table import. 285 unit + 81 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -68,8 +68,8 @@ added to your files.
    AI assistant with a request in plain English ("give me department totals"),
    paste the SQL it writes back into the editor, and run.
 4. **Copy with first 5 rows** is the same preamble plus a sample of each table.
-   Types alone don't say that a date arrives as `31-03-2025` or an amount as
-   text with a currency prefix — the rows do, and that is what the generated
+   Types alone don't say how an invoice number is built or what goes in a
+   status column — the rows do, and that is what the generated
    code otherwise trips over. It is a **separate button, not a default**,
    because it puts real cell values on the clipboard. Both buttons appear in
    Query and in the Python notebook.
@@ -142,8 +142,18 @@ accountant can actually use it.
   however numeric they look, a `Month` of 1–12 is a period rather than a
   quantity, and money stays money. A name can only ever move a column *out* of
   arithmetic — the wrong guess in the other direction is a silently wrong total.
-  Ambiguous dates like `03/04/2025` are left as text rather than assigned a
-  reading that would move transactions between periods.
+  Dates arrive as real dates and blanks as missing values. One `15/04/2025`
+  settles that a column is day first; if every date could be read either way, as
+  `03/04/2025` can, the column stays text until you choose Date. `Yes` and `No`
+  stay as written.
+- **Nothing goes blank in silence.** Every value is looked at before a type is
+  chosen. If a column of figures has an `N/A` in it, the *Your data* panel says so
+  and gives the value, and you decide.
+- **Run all starts from your files as loaded**, so running it twice gives the same
+  answer and a step cannot lean on code that is no longer there. A result whose
+  code or data has changed since it ran is marked, and Export asks before using it.
+- **Export is checked.** The workbook is opened again and its rows and totals are
+  compared with the notebook. The result is shown on screen.
 - **Manage a table after it is loaded**: click **Manage** beside it to see the
   first five rows, rename columns, change a type, or take the table back out.
   Registration is no longer one-way.
@@ -195,9 +205,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **274 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **285 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **75 E2E tests**
+  error translation, draft storage and syntax highlighting — and **81 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -222,8 +232,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 274 unit tests (Vitest)
-npm run test:e2e   # 75 E2E tests (Playwright, against the production build)
+npm run test       # 285 unit tests (Vitest)
+npm run test:e2e   # 81 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```

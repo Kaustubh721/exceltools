@@ -4,7 +4,7 @@
 // arithmetic, never into it. Reading an invoice number as text costs nothing;
 // reading it as a number destroys leading zeros and invites a meaningless total.
 import { describe, it, expect } from 'vitest';
-import { detectColumnType, hintFromName, sanitizeColumnName, sanitizeColumnNames } from '../../src/core/coltype';
+import { detectColumn, detectColumnType, hintFromName, sanitizeColumnName, sanitizeColumnNames } from '../../src/core/coltype';
 
 const col = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i) as never);
 
@@ -56,7 +56,9 @@ describe('detectColumnType', () => {
     expect(detectColumnType('PeriodDate', col(10, () => '2025-04-15'))).toBe('date');
     expect(detectColumnType('Posted', col(10, () => '2025-04-15T10:30'))).toBe('date');
     expect(detectColumnType('Dt', col(10, () => '15/04/2025'))).toBe('date');
-    expect(detectColumnType('Date', col(10, () => 'Apr-2025'))).toBe('date');
+    expect(detectColumnType('Date', ['1-Apr-2025', '02 May 25'])).toBe('date');
+    // A month names no day. Calling it a date would mean inventing the 1st.
+    expect(detectColumnType('Date', col(10, () => 'Apr-2025'))).toBe('text');
   });
 
   it('refuses an ambiguous date rather than picking a reading', () => {
@@ -72,7 +74,9 @@ describe('detectColumnType', () => {
   it('still finds ordinary numbers and booleans', () => {
     expect(detectColumnType('Amount', col(20, (i) => i * 1.5))).toBe('number');
     expect(detectColumnType('Foo', col(20, (i) => i * 3))).toBe('number');
-    expect(detectColumnType('Active', col(10, (i) => (i % 2 === 0 ? 'Yes' : 'No')))).toBe('boolean');
+    expect(detectColumnType('Active', ['TRUE', 'false'])).toBe('boolean');
+    // As written in the file, so that a filter for "Yes" finds the rows.
+    expect(detectColumnType('Active', col(10, (i) => (i % 2 === 0 ? 'Yes' : 'No')))).toBe('text');
     expect(detectColumnType('Flag', col(10, (i) => i % 2 === 0))).toBe('boolean');
   });
 
@@ -83,6 +87,26 @@ describe('detectColumnType', () => {
   it('calls an empty column text rather than guessing', () => {
     expect(detectColumnType('Anything', col(10, () => null))).toBe('text');
     expect(detectColumnType('Anything', [])).toBe('text');
+  });
+
+  it('looks at every value, not only the first few hundred', () => {
+    const amounts = [...col(900, (i) => i), 'N/A'];
+    const d = detectColumn('Amount', amounts);
+    expect(d.type).toBe('text');
+    expect(d.doubt).toContain('1 value is not, such as "N/A"');
+    expect(detectColumn('Amount', [...col(900, (i) => i), '1,00,000', '(500)'])).toEqual({ type: 'number' });
+  });
+
+  it('settles the order of dates from the whole column, or says it cannot', () => {
+    expect(detectColumn('Date', ['03/04/2025', '15/04/2025'])).toEqual({ type: 'date' });
+    expect(detectColumn('Date', ['03/04/2025', '05/05/2025']).doubt).toContain('day first or month first');
+    expect(detectColumn('Date', ['2025-04-03', '15/04/2025']).doubt).toContain('swapped day and month');
+    expect(detectColumn('Date', [...col(9, () => '2025-04-03'), 'pending']).doubt).toContain('such as "pending"');
+  });
+
+  it('says nothing about a column that is plainly text', () => {
+    expect(detectColumn('Remarks', ['ok', '12', 'late'])).toEqual({ type: 'text' });
+    expect(detectColumn('Invoice No', ['101', '102', '103', '104', 'X-5'])).toEqual({ type: 'text' });
   });
 
   it('falls back to text when the values disagree', () => {

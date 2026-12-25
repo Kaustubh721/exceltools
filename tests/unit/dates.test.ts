@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { serialToIso, isoToSerial } from '../../src/core/dates';
+import { serialToIso, isoToSerial, readDate } from '../../src/core/dates';
 import { textCell } from '../../src/core/textcell';
 import { parseWorkbook } from '../../src/core/readbook';
 import { serializeSheetTo } from '../../src/core/serialize';
@@ -77,5 +77,19 @@ describe('text files', () => {
   it('writes every digit of a large amount', async () => {
     const out = await serializeSheetTo({ name: 'S', headers: ['A'], rows: [[123456789012.34]], totalRows: 1 }, 'csv').blob.text();
     expect(out).toContain('123456789012.34');
+  });
+});
+
+describe('readDate', () => {
+  it('reads dates as they are written here, day first', () => {
+    const iso = (t: string) => readDate(t)?.iso ?? null;
+    expect(['2025-04-01', '1/4/2025', '01-04-2025', '1.4.2025', '1-Apr-2025', '01 April 25'].map(iso)).toEqual(Array(6).fill('2025-04-01'));
+    expect(iso('01/04/2025 9:05')).toBe('2025-04-01 09:05:00');
+    expect(iso('2025-04-01T18:30:00')).toBe('2025-04-01 18:30:00');
+    expect(['31/02/2025', '4/15/2025', 'Apr-2025', '20250401', '1/4/25', '01/04/2025 25:00', ''].map(iso)).toEqual(Array(7).fill(null));
+  });
+
+  it('knows when the order is open', () => {
+    expect(['2025-04-03', '03/04/2025', '15/04/2025', '3-Apr-2025'].map((t) => readDate(t)!.order)).toEqual(['clear', 'open', 'dayFirst', 'clear']);
   });
 });

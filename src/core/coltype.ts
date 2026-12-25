@@ -12,6 +12,8 @@
 // away from arithmetic, never promote it into arithmetic — the failure of
 // guessing wrong in that direction is a wrong total, which is the one outcome an
 // audit tool must not produce quietly.
+import { readDate } from './dates';
+import { numberFromText } from './numtext';
 import type { CellValue, ColType } from './types';
 
 /** Words that mean "a label that happens to be written in digits". */
@@ -69,77 +71,98 @@ export function hintFromName(name: string): NameHint {
   return 'none';
 }
 
-const BOOL_TRUE = new Set(['true', 'yes', 'y']);
-const BOOL_FALSE = new Set(['false', 'no', 'n']);
+const isFilled = (v: CellValue | undefined): v is string | number | boolean => v !== null && v !== undefined && String(v).trim() !== '';
 
-/** ISO, and the day-first forms Indian exports use. Deliberately not month-first
- *  — "03/04/2025" is ambiguous, and guessing it wrong moves a transaction by a
- *  month without anyone seeing. Ambiguous forms stay text. */
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?$/;
-const DAY_FIRST = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/;
-const MONTH_NAME = /^(?:\d{1,2}[ -])?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ -]?\d{0,4}$/i;
-
-function isDateLike(v: CellValue): boolean {
-  if ((v as unknown) instanceof Date) return true;
-  const s = String(v).trim();
-  if (ISO_DATE.test(s) || MONTH_NAME.test(s)) return true;
-  const m = DAY_FIRST.exec(s);
-  // Day-first only when the first field cannot be a month — otherwise ambiguous.
-  return !!m && Number(m[1]) > 12 && Number(m[2]) <= 12;
+/** A figure, or text that states one: "1,234.50", "1,00,000", "(500)", "₹ 20". */
+export function readNumber(v: CellValue): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  return typeof v === 'string' ? numberFromText(v)?.value ?? null : null;
 }
 
-const NUMERIC = /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$|^-?\d+(?:\.\d+)?$/;
-
-function isNumericValue(v: CellValue): boolean {
-  if (typeof v === 'number') return Number.isFinite(v);
-  return typeof v === 'string' && NUMERIC.test(v.trim());
-}
-
-function isBoolValue(v: CellValue): boolean {
-  if (typeof v === 'boolean') return true;
-  const s = String(v).trim().toLowerCase();
-  return BOOL_TRUE.has(s) || BOOL_FALSE.has(s);
-}
+/** Only true/false. "Yes" and "Y" stay as the file has them: turned into
+ *  true/false, a filter for "Yes" finds nothing and says so without an error. */
+const isBoolValue = (v: CellValue): boolean => typeof v === 'boolean' || /^(?:true|false)$/i.test(String(v).trim());
 
 /** A value written with a leading zero is an identifier by construction —
  *  "007" is not seven, and storing it as seven loses the match. */
-function hasLeadingZero(v: CellValue): boolean {
-  return typeof v === 'string' && /^0\d/.test(v.trim());
+const hasLeadingZero = (v: CellValue): boolean => typeof v === 'string' && /^0\d/.test(v.trim());
+
+export interface Detected {
+  type: ColType;
+  /** Set when the column is nearly something else, and the user should know. */
+  doubt?: string;
 }
 
-const SAMPLE = 200;
+/** Share of values that must agree before the odd ones out are worth a warning. */
+const MOSTLY = 0.8;
 
 /**
- * The type to use for a column, from its name and a sample of its values.
- * `detectColumnType` is what "Auto" resolves to — the UI shows the answer, so
- * nobody registers a table and then wonders what Auto decided.
+ * The type to use for a column, from its name and its values — every value, not
+ * a sample. Deciding "number" from the first 200 rows turned an "N/A" in row 201
+ * into a blank, and the total was short with nothing to show for it.
+ *
+ * This is what "Auto" resolves to — the UI shows the answer, so nobody registers
+ * a table and then wonders what Auto decided.
  */
-export function detectColumnType(name: string, values: CellValue[]): ColType {
-  const sample = values.slice(0, SAMPLE).filter((v) => v !== null && v !== undefined && String(v).trim() !== '');
-  if (!sample.length) return 'text';
-
+export function detectColumn(name: string, values: CellValue[]): Detected {
+  const filled = values.filter(isFilled);
+  if (!filled.length) return { type: 'text' };
   const hint = hintFromName(name);
 
   // Booleans first: they are unambiguous and no name hint should override them.
-  if (sample.every(isBoolValue)) return 'boolean';
+  if (filled.every(isBoolValue)) return { type: 'boolean' };
 
-  if (sample.every(isDateLike)) return 'date';
+  const dates = filled.map((v) => (typeof v === 'string' ? readDate(v) : null));
+  const read = dates.filter((d) => d !== null);
+  if (read.length === filled.length) {
+    const has = (o: string): boolean => read.some((d) => d!.order === o);
+    if (!has('open') && !has('dayFirst')) return { type: 'date' };
+    // Real dates beside "15/04/2025" as text: what is left when Excel, set to
+    // month first, opened a day-first file. The ones it could read, it swapped.
+    if (has('clear')) {
+      const at = dates.findIndex((d) => d!.order !== 'clear');
+      return {
+        type: 'text',
+        doubt: `"${name}" has dates stored in two ways, such as "${filled[dates.findIndex((d) => d!.order === 'clear')]}" and "${filled[at]}". This often means Excel swapped day and month in some of them. It stays as text. Check it against the source before you choose Date.`,
+      };
+    }
+    // One 15/04/2025 settles how the whole column is written.
+    if (has('dayFirst')) return { type: 'date' };
+    return {
+      type: 'text',
+      doubt: `"${name}" has dates such as "${filled[0]}" that could be day first or month first, so it stays as text. If they are day first, choose Date for this column.`,
+    };
+  }
+  const oddOne = (ok: (i: number) => boolean): string => JSON.stringify(String(filled[filled.findIndex((_, i) => !ok(i))]).slice(0, 40));
+  if (read.length >= filled.length * MOSTLY) {
+    return {
+      type: 'text',
+      doubt: `"${name}" is mostly dates, but ${count(filled.length - read.length)} not, such as ${oddOne((i) => dates[i] !== null)}. It stays as text. If you choose Date, those become blank.`,
+    };
+  }
 
-  const allNumeric = sample.every(isNumericValue);
-
-  // Named as a time but not written as one: a "Month" column of 1-12, or dates
-  // in the ambiguous 03/04/2025 form. Either way it is a label — totalling a
-  // month number is meaningless, and picking a reading for an ambiguous date
-  // moves transactions between periods without anyone seeing it happen.
-  if (hint === 'date') return 'text';
-
+  // Named as a time but not written as one: a "Month" column of 1-12. It is a
+  // label — totalling a month number is meaningless.
+  if (hint === 'date') return { type: 'text' };
   // Digits that are really a reference. Leading zeros settle it on their own,
   // whatever the column is called.
-  if (allNumeric && (hint === 'identifier' || hint === 'label' || sample.some(hasLeadingZero))) return 'text';
+  if (hint === 'identifier' || hint === 'label' || filled.some(hasLeadingZero)) return { type: 'text' };
 
-  if (allNumeric) return 'number';
-  return 'text';
+  const numeric = filled.map((v) => readNumber(v) !== null);
+  const good = numeric.filter(Boolean).length;
+  if (good === filled.length) return { type: 'number' };
+  if (good >= filled.length * MOSTLY) {
+    return {
+      type: 'text',
+      doubt: `"${name}" is mostly figures, but ${count(filled.length - good)} not, such as ${oddOne((i) => numeric[i])}. It stays as text, so it cannot be added up yet. If you choose Number, those become blank.`,
+    };
+  }
+  return { type: 'text' };
 }
+
+const count = (n: number): string => (n === 1 ? '1 value is' : `${n.toLocaleString()} values are`);
+
+export const detectColumnType = (name: string, values: CellValue[]): ColType => detectColumn(name, values).type;
 
 /**
  * Column names as a spreadsheet gives them and as a Python identifier can take

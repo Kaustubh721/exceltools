@@ -18,14 +18,15 @@ import { tableActions, imageActions } from '../ui/resultactions';
 import { tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { headerField } from '../ui/headerpick';
 import { parseFile, serializeWorkbook } from '../core/parser';
-import { resolveSource, prepareSheet } from '../core/source';
+import { applyTypes, pickColumns, prepareSheet, typesOf } from '../core/source';
 import { downloadBlob, pickFiles } from '../core/fileio';
 import { toIpynb, fromIpynb, titleFromIpynb, renderMarkdown, type NotebookCell } from '../core/notebook';
 import { profileColumn, describeColumn, schemaTextForAI } from '../core/schema';
 import { explainPythonError } from '../core/pyerrors';
 import { saveDraft, loadDraft, clearDraft, describeAge, isDraftEnabled, setDraftEnabled } from '../core/nbstore';
-import { sanitizeColumnNames } from '../core/coltype';
-import type { SheetData, TableDef, ColType, CellValue } from '../core/types';
+import { detectColumn, sanitizeColumnNames } from '../core/coltype';
+import { handOver } from '../ui/checks';
+import type { SheetData, TableDef, ColType } from '../core/types';
 import type { CellResult, EngineInfo } from '../core/python';
 
 const PREVIEW_ROWS = 2000;
@@ -37,6 +38,11 @@ const AUTOSAVE_MS = 800;
 interface Registered {
   name: string;
   sheet: SheetData;
+  /** The same columns as the file has them, so a type can be changed twice
+   *  without the second change working on what the first one left. */
+  raw: SheetData;
+  /** Columns the user should look at before relying on them. */
+  notes: string[];
 }
 
 interface PendingSheet {
@@ -50,6 +56,7 @@ interface CellView {
   gutter: HTMLElement;
   body: HTMLElement;
   out: HTMLElement;
+  stale: HTMLElement;
   runBtn?: HTMLButtonElement;
   foldBtn?: HTMLButtonElement;
   editor?: CodeEditor;
@@ -59,6 +66,8 @@ interface UICell extends NotebookCell {
   id: number;
   mdEditing?: boolean;
   running?: boolean;
+  /** The code the results on screen came from. */
+  ranSource?: string;
   view?: CellView;
 }
 
@@ -138,6 +147,7 @@ export function mountPython(host: HTMLElement): void {
       <div id="dz"></div>
       <div id="setup"></div>
       <div id="nbtools"></div>
+      <div id="nbchecks"></div>
       <div id="nb"></div>
     </div>`;
 
@@ -301,17 +311,22 @@ function renderSetup(): void {
         const name = pyMod.pyIdent(r.name.value.trim() || r.p.defaultName, used);
         // Same cleaning and type detection a native Excel Table gets, so the
         // answer does not depend on how the client happened to save the file.
-        const { sheet } = prepareSheet(r.p.sheet);
+        const { raw, sheet, doubts } = prepareSheet(r.p.sheet);
         await pyMod.registerPyTable(name, sheet);
-        state.registered.push({ name, sheet });
+        state.registered.push({ name, sheet, raw, notes: doubts });
       }
       for (const s of setups) {
         if (!s.isIncluded()) continue;
         const spec = s.getSpec();
-        const sheet = resolveSource(s.def, spec);
+        const raw = pickColumns(s.def, spec);
+        const types = typesOf(spec);
+        const { sheet, losses } = applyTypes(raw, types);
         const name = pyMod.pyIdent(spec.name, used);
         await pyMod.registerPyTable(name, sheet);
-        state.registered.push({ name, sheet });
+        const doubts = spec.skipTypeDetection
+          ? []
+          : raw.headers.flatMap((h, i) => (types[i] === 'text' ? detectColumn(h, raw.rows.map((row) => row[i] ?? null)).doubt ?? [] : []));
+        state.registered.push({ name, sheet, raw, notes: [...losses, ...doubts] });
       }
       state.pendingTables = [];
       state.pendingSheets = [];
@@ -322,7 +337,9 @@ function renderSetup(): void {
       updateEmptyState();
       // You are working now — the onboarding chrome gets out of the way.
       renderDropzone(false);
-      toast(`${state.registered.length} table(s) ready to use.`, 'success', 3000);
+      const look = state.registered.reduce((n, r) => n + r.notes.length, 0);
+      if (look) toast(`Ready, but ${look} column${look === 1 ? ' needs' : 's need'} a look first. See the Your data panel.`, 'warning', 9000);
+      else toast(`${state.registered.length} table(s) ready to use.`, 'success', 3000);
     } catch (e) {
       host.innerHTML = '';
       renderSetup();
@@ -493,6 +510,12 @@ function renderRail(): void {
             return b;
           })(),
         ]),
+        ...(r.notes.length
+          ? [el('div', { class: 'schema-notes', role: 'note' }, [
+              ...r.notes.map((n) => el('p', {}, [n])),
+              button('Change column types', () => openTableManager(r.name), 'btn-ghost schema-manage'),
+            ])]
+          : []),
         el('div', { class: 'schema-cols-list' },
           r.sheet.headers.map((h, i) => {
             // Kind, blanks and distinct values: enough to know before you total
@@ -569,9 +592,9 @@ function openTableManager(tableName: string): void {
     const changed = asked.map((a, i) => (a === names[i] ? null : `"${a}" → "${names[i]}"`)).filter(Boolean);
     if (changed.length) toast(`Renamed to keep every column distinct: ${changed.join(', ')}.`, 'warning', 7000);
     const types = rows.map((r) => r.typeSel.value as ColType);
-    const newRows = reg.sheet.rows.map((row) => types.map((t, i) => coerceValue(row[i] ?? null, t)));
     const newName = pyIdentLocal(nameInput.value.trim() || reg.name, reg.name);
-    const updated: SheetData = { ...reg.sheet, name: newName, headers: names, rows: newRows };
+    const raw = { ...reg.raw, name: newName, headers: names };
+    const { sheet: updated, losses } = applyTypes(raw, types);
 
     try {
       const pyMod = await import('../core/python');
@@ -579,11 +602,15 @@ function openTableManager(tableName: string): void {
       await pyMod.registerPyTable(newName, updated);
       reg.name = newName;
       reg.sheet = updated;
+      reg.raw = raw;
+      reg.notes = losses;
+      dataChanged();
       host.innerHTML = '';
       renderRail();
       renderDropzone(false);
       refreshPlaceholders();
-      toast(`"${newName}" updated. Re-run any step that used it.`, 'success', 5000);
+      if (losses.length) toast(losses.join(' '), 'warning', 12_000);
+      else toast(`"${newName}" updated. Use Run all to bring your results up to date.`, 'success', 5000);
     } catch (e) {
       toast(`Could not update the table: ${msg(e)}`, 'error', 8000);
     }
@@ -600,6 +627,7 @@ function openTableManager(tableName: string): void {
         // Engine may not be up; the list is the source of truth either way.
       }
       state.registered = state.registered.filter((r) => r !== reg);
+      dataChanged();
       host.innerHTML = '';
       renderRail();
       renderDropzone(!state.registered.length);
@@ -650,24 +678,6 @@ function pyIdentLocal(label: string, current: string): string {
   return name;
 }
 
-/** Re-coerce one value when a column's type is changed after registration. */
-function coerceValue(v: CellValue, type: ColType): CellValue {
-  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
-  if (type === 'number') {
-    if (typeof v === 'number') return v;
-    const n = Number(String(v).trim().replace(/,/g, ''));
-    return Number.isFinite(n) ? n : null;
-  }
-  if (type === 'boolean') {
-    if (typeof v === 'boolean') return v;
-    const s = String(v).trim().toLowerCase();
-    if (['true', 'yes', 'y', '1'].includes(s)) return true;
-    if (['false', 'no', 'n', '0'].includes(s)) return false;
-    return null;
-  }
-  return String(v);
-}
-
 // ---- toolbar ----------------------------------------------------------------
 
 function renderToolbar(): void {
@@ -675,6 +685,7 @@ function renderToolbar(): void {
   host.innerHTML = '';
 
   const runAllBtn = button('▶ Run all', () => void runAll());
+  runAllBtn.title = 'Start again from your files as loaded, and run every step in order';
   const stopBtn = button('■ Stop', () => void stopEngine(), 'btn-ghost nb-stop');
   stopBtn.disabled = !state.cells.some((c) => c.running);
   stopBtn.title = 'Stop the running cell by restarting Python';
@@ -793,7 +804,8 @@ function buildCell(cell: UICell): HTMLElement {
   const out = el('div', { class: 'nb-out-host' });
   const rootEl = el('div', { class: `nb-cell nb-${cell.kind}` });
 
-  const view: CellView = { root: rootEl, gutter, body, out };
+  const stale = el('div', { class: 'nb-stale', role: 'status' });
+  const view: CellView = { root: rootEl, gutter, body, out, stale };
   cell.view = view;
 
   const fold = button('', () => {
@@ -837,7 +849,7 @@ function buildCell(cell: UICell): HTMLElement {
   ]);
 
   rootEl.append(gutter, body, actions, insertHere);
-  body.append(out);
+  body.append(stale, out);
   fillBody(cell);
   refreshGutter(cell);
   refreshOutput(cell);
@@ -893,6 +905,7 @@ function fillBody(cell: UICell): void {
     placeholder: cell.kind === 'code' ? codePlaceholder() : 'A note for whoever reads this later (markdown works)',
     onChange: (v) => {
       cell.source = v;
+      codeChanged(cell);
       scheduleSave();
       updateEmptyState();
     },
@@ -1041,6 +1054,7 @@ function insertAtCursor(text: string): void {
   const cell = state.cells.find((c) => c.view?.editor?.textarea === target);
   if (cell) {
     cell.source = target.value;
+    codeChanged(cell);
     scheduleSave();
   }
 }
@@ -1058,9 +1072,34 @@ function outBlock(kind: string, label: string, meta: string, body: Node, actions
   return el('section', { class: `out-block out-${kind}` }, [head, body]);
 }
 
+const hasResult = (c: UICell): boolean => Boolean(c.stdout || c.outputs?.length || c.error);
+
+/** A result that no longer follows from the code or data above it says so. Left
+ *  unmarked it is the easiest wrong figure to copy into a working paper. */
+function refreshStale(cell: UICell): void {
+  const why = !cell.running && hasResult(cell) ? cell.stale : undefined;
+  cell.view?.root.classList.toggle('is-stale', !!why);
+  if (cell.view) cell.view.stale.textContent = why ? `${why === 'code' ? 'The code' : 'Your data'} has changed since this ran. Run it again.` : '';
+}
+
+function codeChanged(cell: UICell): void {
+  if (cell.ranSource === undefined || cell.stale === 'data') return;
+  cell.stale = cell.source === cell.ranSource ? undefined : 'code';
+  refreshStale(cell);
+}
+
+function dataChanged(): void {
+  for (const c of state.cells) {
+    if (hasResult(c)) c.stale = 'data';
+    refreshStale(c);
+  }
+  scheduleSave();
+}
+
 function refreshOutput(cell: UICell): void {
   const host = cell.view!.out;
   host.innerHTML = '';
+  refreshStale(cell);
   if (cell.kind !== 'code') return;
 
   const blocks: HTMLElement[] = [];
@@ -1084,13 +1123,19 @@ function refreshOutput(cell: UICell): void {
                 (o.headers.length ? ` The columns would have been: ${o.headers.join(', ')}.` : ''),
             ]),
           ]);
-      if (o.rows.length > PREVIEW_ROWS) {
+      const cut = o.totalRows !== undefined && o.totalRows > o.rows.length;
+      if (cut) {
+        body.append(el('div', { class: 'sheet-meta' }, [
+          `Only the first ${o.rows.length.toLocaleString()} of ${o.totalRows!.toLocaleString()} rows were kept when this was saved. Run the step again to see and export all of them.`,
+        ]));
+      } else if (o.rows.length > PREVIEW_ROWS) {
         body.append(el('div', { class: 'sheet-meta' }, [
           `showing the first ${PREVIEW_ROWS.toLocaleString()} rows — an export contains all ${o.rows.length.toLocaleString()}`,
         ]));
       }
-      const meta = `${o.rows.length.toLocaleString()} row${o.rows.length === 1 ? '' : 's'} × ${o.headers.length} column${o.headers.length === 1 ? '' : 's'}`;
-      blocks.push(outBlock('table', 'Table', meta, body, tableActions(sheet, resultFileName(cell, i))));
+      const total = o.totalRows ?? o.rows.length;
+      const meta = `${total.toLocaleString()} row${total === 1 ? '' : 's'} × ${o.headers.length} column${o.headers.length === 1 ? '' : 's'}`;
+      blocks.push(outBlock('table', 'Table', meta, body, cut ? undefined : tableActions(sheet, resultFileName(cell, i))));
     } else if (o.type === 'image') {
       const img = el('img', { class: 'nb-img', alt: 'Chart produced by this cell' }) as HTMLImageElement;
       img.src = 'data:image/png;base64,' + o.png;
@@ -1197,9 +1242,10 @@ async function runOne(cell: UICell, then: 'stay' | 'advance' | 'insert'): Promis
   }, 1000);
 
   const pyMod = await import('../core/python');
+  const ran = cell.source; // it can be edited while it runs
   let res: CellResult;
   try {
-    res = await pyMod.runCell(cell.source);
+    res = await pyMod.runCell(ran);
   } finally {
     clearInterval(tick);
     note.remove();
@@ -1211,6 +1257,8 @@ async function runOne(cell: UICell, then: 'stay' | 'advance' | 'insert'): Promis
   cell.outputs = res.outputs.length ? res.outputs : undefined;
   cell.error = res.ok ? undefined : res.error;
   cell.elapsedMs = res.elapsedMs;
+  cell.ranSource = ran;
+  cell.stale = cell.source === ran ? undefined : 'code';
   // A fresh result is worth seeing, even if the last one was folded away.
   if (cell.outputs?.length || cell.stdout) cell.outputsHidden = false;
   refreshGutter(cell);
@@ -1238,6 +1286,7 @@ function clearResults(): void {
     cell.error = undefined;
     cell.execCount = undefined;
     cell.elapsedMs = undefined;
+    cell.stale = cell.ranSource = undefined;
     refreshGutter(cell);
     refreshOutput(cell);
   }
@@ -1246,13 +1295,32 @@ function clearResults(): void {
   toast(cleared ? `Cleared the results of ${cleared} cell(s). Your code is untouched.` : 'There were no results to clear.', 'success', 4000);
 }
 
+/**
+ * Run every step in order, from the files as they were loaded.
+ *
+ * It used to carry on from whatever memory held. A step such as
+ * df["Amount"] *= 1.18 was then applied again on every run, and a step that
+ * relied on a deleted cell kept working until the notebook was next opened.
+ */
 async function runAll(): Promise<void> {
   if (blockedPendingReview()) return;
+  if (state.cells.some((c) => c.running)) {
+    toast('A step is still running. Wait for it, or select Stop.', 'warning', 4000);
+    return;
+  }
   const code = state.cells.filter((c) => c.kind === 'code' && c.source.trim());
   if (!code.length) {
     toast('Nothing to run yet — add a step first.', 'warning', 4000);
     return;
   }
+  try {
+    await ensureEngine();
+    await (await import('../core/python')).resetPython();
+  } catch (e) {
+    toast(`Python could not start: ${msg(e)}`, 'error', 9000);
+    return;
+  }
+  state.execSeq = 1;
   for (const cell of code) {
     const ok = await runOne(cell, 'stay');
     if (!ok) {
@@ -1260,7 +1328,7 @@ async function runAll(): Promise<void> {
       return;
     }
   }
-  toast(`Ran ${code.length} step(s).`, 'success', 3000);
+  toast(`Ran ${code.length} step(s), starting from your files as loaded.`, 'success', 3000);
 }
 
 /**
@@ -1306,6 +1374,10 @@ function asNotebookCells(): NotebookCell[] {
     outputs: c.outputs,
     execCount: c.execCount,
     error: c.error,
+    stale: c.stale,
+    sourceHidden: c.sourceHidden,
+    outputsHidden: c.outputsHidden,
+    elapsedMs: c.elapsedMs,
   }));
 }
 
@@ -1330,14 +1402,26 @@ function saveIpynb(): void {
  * hand the whole piece of work to someone", which is what actually gets filed.
  */
 async function exportWorkbook(): Promise<void> {
+  const withTables = state.cells.filter((c) => c.outputs?.some((o) => o.type === 'table'));
+  const stepOf = (c: UICell): string => `Step ${c.execCount ?? state.cells.indexOf(c) + 1}`;
+  const list = (cells: UICell[]): string => cells.map(stepOf).join(', ');
+  // A part of a result must not be handed over as the whole of it.
+  const partial = withTables.filter((c) => c.outputs!.some((o) => o.type === 'table' && o.totalRows !== undefined && o.totalRows > o.rows.length));
+  if (partial.length) {
+    toast(`${list(partial)}: only the first rows were kept when this was saved. Use Run all, then export.`, 'warning', 9000);
+    return;
+  }
+  const stale = withTables.filter((c) => c.stale);
+  if (stale.length && !confirm(`${list(stale)}: the code or data has changed since the result was made. Export the old result anyway?`)) return;
+
   const sheets: SheetData[] = [];
   const used = new Set<string>();
-  state.cells.forEach((cell, idx) => {
+  state.cells.forEach((cell) => {
     const tables = (cell.outputs ?? []).filter((o) => o.type === 'table');
     tables.forEach((o, i) => {
       if (o.type !== 'table') return;
       // Excel sheet names: 31 chars, no []:*?/\ and no duplicates.
-      let name = `Step ${cell.execCount ?? idx + 1}${tables.length > 1 ? ` (${i + 1})` : ''}`.slice(0, 31);
+      let name = `${stepOf(cell)}${tables.length > 1 ? ` (${i + 1})` : ''}`.slice(0, 31);
       for (let n = 2; used.has(name); n++) name = `${name.slice(0, 28)} ${n}`;
       used.add(name);
       sheets.push({ name, headers: o.headers, rows: o.rows, totalRows: o.rows.length });
@@ -1364,8 +1448,35 @@ async function exportWorkbook(): Promise<void> {
       ],
       totalRows: 6,
     };
-    const { blob, ext } = await serializeWorkbook([provenance, ...sheets]);
-    downloadBlob(blob, `${baseFileName()}-results.${ext}`);
+    const all = [provenance, ...sheets];
+    const { blob, ext } = await serializeWorkbook(all);
+    const name = `${baseFileName()}-results.${ext}`;
+    const ran = state.cells.flatMap((c) => (c.execCount === undefined ? [] : [c.execCount]));
+    const steps = [
+      ran.every((n, i) => !i || n > ran[i - 1]) ? 'Steps were run from top to bottom' : 'Steps were not run from top to bottom. Use Run all to get results that can be repeated',
+      ...stale.map((c) => `${stepOf(c)} was exported although the code or data changed after it ran`),
+      ...state.registered.flatMap((r) => r.notes.map((n) => `Table ${r.name}: ${n}`)),
+    ];
+    // Named by step: two results can each have a "Total".
+    const labelled = all.map((s) => ({ ...s, headers: s.headers.map((h) => `${s.name}: ${h}`) }));
+    const host = q('#nbchecks');
+    const panel = el('div');
+    host.replaceChildren(panel, button('Close checks', () => host.replaceChildren(), 'btn-ghost'));
+    await handOver(
+      panel,
+      {
+        inputs: labelled,
+        results: labelled,
+        totals: true,
+        sources: state.registered.map((r) => r.raw),
+        tallies: [
+          { title: 'Tables used', lines: state.registered.map((r) => ({ label: r.name, rows: r.sheet.rows.length })), ok: state.registered.every((r) => r.sheet.rows.length === r.raw.rows.length) },
+          { title: 'Results', lines: all.map((s) => ({ label: s.name, rows: s.rows.length })), ok: true },
+        ],
+        steps,
+      },
+      { blob, name, warnings: [], files: [{ name, blob, sheets: labelled.map((s) => ({ headerRow: 1, firstCol: 0, headers: s.headers })) }] },
+    );
     toast(`Exported ${sheets.length} result${sheets.length === 1 ? '' : 's'}, one sheet each.`, 'success', 5000);
   } catch (e) {
     toast(`Could not build the workbook: ${msg(e)}`, 'error', 8000);
@@ -1433,7 +1544,7 @@ function blockedPendingReview(): boolean {
 }
 
 function loadCells(cells: NotebookCell[]): void {
-  state.cells = cells.map((c) => ({ ...c, id: state.cellSeq++ }));
+  state.cells = cells.map((c) => ({ ...c, id: state.cellSeq++, ranSource: c.stale || c.execCount === undefined ? undefined : c.source }));
   state.execSeq = Math.max(1, ...state.cells.map((c) => (c.execCount ?? 0) + 1));
   renderAllCells();
   scheduleSave();

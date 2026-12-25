@@ -5,8 +5,10 @@ import type { SheetData, ColumnKind, CellValue } from './types';
 
 const SAMPLE_ROWS = 200;
 
-/** Infer a column's kind from a sample of its non-blank values. */
+/** A column's kind: as decided when the table was loaded, else from a sample. */
 export function inferColumnKind(sheet: SheetData, index: number): ColumnKind {
+  const decided = sheet.types?.[index];
+  if (decided && decided !== 'auto') return decided;
   const vals = sheet.rows.slice(0, SAMPLE_ROWS).map((r) => r[index]).filter((v) => v !== null && v !== undefined && v !== '');
   if (!vals.length) return 'text';
   if (vals.every((v) => typeof v === 'number')) return 'number';
@@ -68,6 +70,13 @@ export interface SchemaTable {
   sheet: SheetData;
 }
 
+/** A column's kind in the terms of the code that will be written against it. */
+function kindForAI(sheet: SheetData, i: number, pandas: boolean): string {
+  const kind = inferColumnKind(sheet, i);
+  if (kind !== 'date') return kind;
+  return pandas ? 'date (already datetime64, do not parse it again)' : 'date (text, as YYYY-MM-DD)';
+}
+
 /** How a single cell is written into the sample block. Long free text is cut:
  *  an assistant needs the shape of a value, not a paragraph of it. */
 function sampleCell(v: CellValue): string {
@@ -109,10 +118,11 @@ export function schemaTextForAI(
     engine.pandas
       ? 'I am working in an offline Python notebook in my browser (Pyodide) with pandas' +
         (engine.charts ? ' and matplotlib' : '') +
-        '. Each table below is already loaded as a pandas DataFrame named df_<table> — do not read any files, and do not install anything. The last expression in a cell is displayed as a table' +
+        '. Each table below is already loaded as a pandas DataFrame named df_<table> — do not read any files, and do not install anything. The last expression in a cell is displayed as a table, display(x) shows more than one' +
         (engine.charts ? ', and matplotlib figures are shown automatically' : '') +
         '. Please write notebook Python for my request using exactly these names.'
       : 'I am working in an offline Python notebook in my browser. There is no pandas — each table below is a list of dicts at tables["<name>"]. Please write plain Python (standard library only) for my request; the last expression in a cell is displayed.',
+    engine.pandas ? 'Blank cells are already missing values (NaN, or NaT in dates).' : 'Blank cells are None.',
     '',
   ];
   if (sampleRows > 0) {
@@ -123,7 +133,7 @@ export function schemaTextForAI(
   }
   for (const t of tables) {
     lines.push(`Table "${t.name}"${engine.pandas ? ` (DataFrame df_${t.name})` : ''} — ${t.sheet.totalRows.toLocaleString()} rows:`);
-    t.sheet.headers.forEach((h, i) => lines.push(`  - "${h}" ${inferColumnKind(t.sheet, i)}`));
+    t.sheet.headers.forEach((h, i) => lines.push(`  - "${h}" ${kindForAI(t.sheet, i, engine.pandas)}`));
     if (sampleRows > 0) lines.push(...sampleRowsText(t.sheet, sampleRows));
     lines.push('');
   }

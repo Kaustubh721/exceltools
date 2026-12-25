@@ -150,3 +150,21 @@ test('a PDF is refused by the tools that cannot read one', async ({ page }) => {
   await dropFile(page, '.dropzone', 'statement.pdf', STATEMENT);
   await expect(page.locator('.toast')).toContainText('Unsupported file type ".pdf"');
 });
+
+// Office PCs run browsers that are a year or two behind. The library's normal
+// build calls functions those do not have, and the tool then found nothing.
+test('reads a PDF in a browser without the newest JavaScript features', async ({ page }) => {
+  const OLDER = `for (const [o, k] of [[Map.prototype, 'getOrInsertComputed'], [Map.prototype, 'getOrInsert'], [WeakMap.prototype, 'getOrInsertComputed'],
+    [Math, 'sumPrecise'], [Uint8Array, 'fromBase64'], [Uint8Array.prototype, 'toHex'], [Uint8Array.prototype, 'toBase64'], [Error, 'isError']]) delete o[k];\n`;
+  await page.addInitScript(OLDER);
+  let patched = 0;
+  await page.route(/pdf\.worker.*js/, async (route) => {
+    const res = await route.fetch();
+    patched++;
+    await route.fulfill({ response: res, body: OLDER + (await res.text()) });
+  });
+  await open(page);
+  await dropFile(page, '.dropzone', 'statement.pdf', STATEMENT);
+  await expect(page.locator('#found .file-list-head')).toContainText('2 table(s) found in 1 PDF(s)');
+  expect(patched).toBeGreaterThan(0);
+});

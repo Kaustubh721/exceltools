@@ -85,12 +85,15 @@ export function sqlType(values: CellValue[]): 'BIGINT' | 'DOUBLE' | 'BOOLEAN' | 
 /**
  * Register a resolved table with **exact** per-column types. The rows were
  * already coerced by resolveSource, so each column's DuckDB type is read from its
- * values (all-number → DOUBLE, all-boolean → BOOLEAN, else VARCHAR — so a
- * text/skip import stays text). Loaded as all-text CSV then CAST, which keeps
+ * values (all-number → DOUBLE, all-boolean → BOOLEAN, a column typed as
+ * dates → DATE, else VARCHAR — so a text/skip import stays text). Loaded as all-text CSV then CAST, which keeps
  * types under our strict CSP (Arrow's codegen needs eval, which CSP forbids).
  */
 export async function insertTable(tableName: string, sheet: SheetData): Promise<void> {
-  await load(tableName, sheet, sheet.headers.map((_, i) => columnDuckType(sheet.rows.map((r) => r[i] ?? null))));
+  await load(tableName, sheet, sheet.headers.map((_, i) => {
+    const values = sheet.rows.map((r) => r[i] ?? null);
+    return sheet.types?.[i] === 'date' ? sqlType(values) : columnDuckType(values);
+  }));
 }
 
 async function load(tableName: string, sheet: SheetData, types: string[]): Promise<void> {

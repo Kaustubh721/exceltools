@@ -155,3 +155,19 @@ describe('renderMarkdown', () => {
     expect(html).not.toContain('<script>');
   });
 });
+
+describe('what a saved result still is', () => {
+  it('knows it is a part, and keeps knowing after a second save', () => {
+    const cut: NotebookCell = { kind: 'code', source: 'x', execCount: 1, outputs: [{ type: 'table', headers: ['A'], rows: Array.from({ length: 6000 }, (_, i) => [i]) }] };
+    const once = fromIpynb(toIpynb([cut]));
+    expect(once[0].outputs![0]).toMatchObject({ totalRows: 6000 });
+    const twice = fromIpynb(toIpynb(once));
+    expect(twice[0].outputs![0]).toMatchObject({ totalRows: 6000 });
+    expect(twice[0].outputs![0].type === 'table' && twice[0].outputs![0].rows.length).toBe(5000);
+  });
+
+  it('keeps the mark on a result whose code or data has changed', () => {
+    const cell: NotebookCell = { kind: 'code', source: 'x', execCount: 1, outputs: [{ type: 'text', text: '1' }], stale: 'data' };
+    expect(fromIpynb(toIpynb([cell]))[0].stale).toBe('data');
+  });
+});

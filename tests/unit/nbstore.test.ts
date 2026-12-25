@@ -117,3 +117,12 @@ describe('describeAge', () => {
     expect(describeAge(now - 3 * 86400_000, now)).toBe('3 days ago');
   });
 });
+
+describe('a restored result', () => {
+  it('says how many rows it had, and that it was out of date', () => {
+    saveDraft([{ ...cells[1], stale: 'code' }], ['gl']);
+    const c = loadDraft()!.cells[0];
+    expect(c.stale).toBe('code');
+    expect(c.outputs![0]).toMatchObject({ type: 'table', totalRows: 400 });
+  });
+});

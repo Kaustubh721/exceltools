@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildDefaultSpec, resolveSource, prepareSheet } from '../../src/core/source';
+import { applyTypes, buildDefaultSpec, resolveSource, prepareSheet } from '../../src/core/source';
 import type { TableDef, SourceSpec } from '../../src/core/types';
 
 const def: TableDef = {
@@ -96,5 +96,36 @@ describe('prepareSheet', () => {
   it('leaves a reference and a month as text, and coerces only the money', () => {
     const out = prepareSheet(sheet).sheet;
     expect(out.rows[0]).toEqual(['2001', 1000, '4', 'Acme']);
+  });
+});
+
+describe('applyTypes', () => {
+  const raw = {
+    name: 'S',
+    headers: ['Date', 'Amt', 'Ok'],
+    rows: [['03/04/2025', '1,00,000', 'Yes'], ['31/02/2025', 'N/A', 'maybe'], ['15-Apr-25 10:30', '(5)', null]],
+    totalRows: 3,
+  };
+
+  it('reads Indian figures and day-first dates, and reports what it could not read', () => {
+    const { sheet, losses } = applyTypes(raw, ['date', 'number', 'boolean']);
+    expect(sheet.rows).toEqual([['2025-04-03', 100000, true], [null, null, null], ['2025-04-15 10:30:00', -5, null]]);
+    expect(sheet.types).toEqual(['date', 'number', 'boolean']);
+    expect(losses).toHaveLength(3);
+    expect(losses[1]).toBe('"Amt": 1 value could not be read as a number and became blank, such as "N/A".');
+  });
+
+  it('loses nothing as text', () => {
+    const { sheet, losses } = applyTypes(raw, ['text', 'text', 'text']);
+    expect(sheet.rows).toEqual(raw.rows);
+    expect(losses).toEqual([]);
+  });
+
+  it('passes the losses on from a table setup', () => {
+    const notes: string[] = [];
+    const spec = buildDefaultSpec(def);
+    spec.columns[2].type = 'number';
+    resolveSource(def, spec, (n) => notes.push(n));
+    expect(notes).toEqual(['"City": 3 values could not be read as a number and became blank, such as "Pune".']);
   });
 });

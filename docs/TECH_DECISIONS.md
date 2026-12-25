@@ -283,6 +283,26 @@ a common form, and it would let a user save an order that gives a wrong answer,
 such as removing duplicates before the spaces are trimmed. Columns are saved by
 name, so a moved column does not break a recipe and a missing one stops it.
 
+## Decision 18 — the notebook loads by column and restarts from the files
+
+Tables used to reach Python as rows of JavaScript values. A blank arrived as
+JavaScript's `null`, which pandas does not see as missing, so any column with a gap
+could not be added up. Tables now cross as JSON columns, with the date columns
+named, and the row count is compared on arrival. The Python side lives in
+`src/workers/runtime.py`, an ordinary file that system Python can run.
+
+Cells have their own set of names, apart from the engine's. Run all clears that set
+and puts the tables back as loaded. Carrying on from memory, as Jupyter does, meant
+`df["Amount"] *= 1.18` was applied again on each run.
+
+A column's type is decided from every value (`detectColumn` in
+`src/core/coltype.ts`). A column that is nearly numbers or dates stays text and the
+user is told why. Choosing a type by hand can blank a value it cannot read, and
+that is counted and reported.
+
+pdf.js is loaded from its `legacy` build. The normal build calls functions that
+Chrome 131 does not have, and PDF tables found nothing there.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

@@ -682,7 +682,9 @@ html, body { overflow: hidden; }
 .panel-body .schema-block > summary { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 2px 6px; }
 .panel-body .schema-block > summary::before { margin: 0; }
 .panel-body .schema-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.panel-body .schema-meta { grid-column: 2 / -1; white-space: nowrap; font-size: 13px; }
+.panel-body .schema-name { grid-column: 2 / -1; }
+.panel-body .schema-meta { grid-column: 2; white-space: nowrap; font-size: 13px; }
+.panel-body summary .schema-manage { grid-column: 3; border-radius: var(--rgy-radius-sm); }
 .panel-body .schema-col-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- Compare drops ---- */
@@ -768,3 +770,12 @@ html, body { overflow: hidden; }
 .checks-table.is-figures th:not(:first-child), .checks-table.is-figures td:not(:first-child) { text-align: right; }
 .checks-table td { font-variant-numeric: tabular-nums; }
 .checks-table code { font: 500 13px var(--rgy-font-mono); }
+
+/* ---- Notebook: what to look at before trusting a result ---- */
+.nb-stale:empty { display: none; }
+.nb-stale { margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid var(--rgy-amber); color: var(--rgy-amber); font: 600 14px var(--rgy-font-body); }
+.nb-cell.is-stale .out-body { opacity: .55; }
+.schema-notes { margin: 6px 0 10px; padding: 8px 12px; border-left: 3px solid var(--rgy-amber); font-size: 14px; }
+.schema-notes p { margin: 0 0 8px; }
+#nbchecks:not(:empty) { margin-bottom: 18px; }
+#nbchecks .checks { margin-bottom: 8px; }

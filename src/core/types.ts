@@ -17,6 +17,8 @@ export interface SheetData {
   stack?: StackOrigin;
   /** Filled rows above the header (a report's title lines), set aside. */
   titleRows?: number;
+  /** What each column holds, once that has been decided (see source.ts). */
+  types?: ColType[];
   /** The file these rows were read from, for the checks panel. */
   source?: SourceFile;
 }
@@ -49,7 +51,7 @@ export interface SheetOrigin {
 export type CellValue = string | number | boolean | null;
 
 /** Value shape inferred from a column's data — drives the schema hints. */
-export type ColumnKind = 'number' | 'boolean' | 'text';
+export type ColumnKind = 'number' | 'date' | 'boolean' | 'text';
 
 /** A native Excel Table (ListObject), extracted with its own name + range and
  *  resolved to a raw grid (row 0 = the table's column headers). */

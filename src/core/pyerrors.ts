@@ -128,6 +128,19 @@ export function explainPythonError(raw: string, ctx: ExplainContext = {}): Expla
     });
   }
 
+  if (/Can only use \.dt accessor/.test(message)) {
+    return at({
+      title: 'That column holds text, not dates.',
+      hint: 'In the Your data panel, open Manage for this table and set the column to Date. Then run this step again.',
+    });
+  }
+  if (/Can only use \.str accessor/.test(message)) {
+    return at({
+      title: 'That column holds dates or numbers, not text.',
+      hint: 'For a date, use .dt instead, such as df_x["Date"].dt.month. To treat it as text, set the column to Text under Manage in the Your data panel.',
+    });
+  }
+
   switch (etype) {
     case 'KeyError': {
       const key = quoted(message) ?? message.replace(/^['"]|['"]$/g, '');

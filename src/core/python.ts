@@ -45,6 +45,7 @@ let running = 0;
 const pendingCells = new Map<number, { resolve: (r: CellResult) => void }>();
 let pendingRegister: { resolve: () => void; reject: (e: Error) => void } | null = null;
 let pendingDrop: { resolve: () => void } | null = null;
+let pendingReset: { resolve: () => void; reject: (e: Error) => void } | null = null;
 let pendingVars: { resolve: (v: PyVariable[]) => void } | null = null;
 
 function indexURL(): string {
@@ -68,12 +69,17 @@ export function initPython(): Promise<EngineInfo> {
       } else if (m.kind === 'dropped') {
         pendingDrop?.resolve();
         pendingDrop = null;
+      } else if (m.kind === 'reset') {
+        pendingReset?.resolve();
+        pendingReset = null;
       } else if (m.kind === 'vars') {
         pendingVars?.resolve(m.vars ?? []);
         pendingVars = null;
       } else if (m.kind === 'error') {
         pendingRegister?.reject(new Error(m.error));
         pendingRegister = null;
+        pendingReset?.reject(new Error(m.error));
+        pendingReset = null;
         // A failed drop must not leave the caller waiting forever.
         pendingDrop?.resolve();
         pendingDrop = null;
@@ -125,6 +131,8 @@ export async function restartPython(): Promise<EngineInfo> {
   pendingCells.clear();
   pendingRegister?.reject(new Error('Python engine restarted'));
   pendingRegister = null;
+  pendingReset?.reject(new Error('Python engine restarted'));
+  pendingReset = null;
   pendingDrop?.resolve();
   pendingDrop = null;
   pendingVars?.resolve([]);
@@ -138,7 +146,17 @@ export async function registerPyTable(name: string, sheet: SheetData): Promise<v
   await initPython();
   return new Promise((resolve, reject) => {
     pendingRegister = { resolve, reject };
-    worker!.postMessage({ kind: 'register', name, headers: sheet.headers, rows: sheet.rows });
+    const dates = sheet.headers.flatMap((_, i) => (sheet.types?.[i] === 'date' ? [i] : []));
+    worker!.postMessage({ kind: 'register', name, headers: sheet.headers, rows: sheet.rows, dates });
+  });
+}
+
+/** Forget every variable and put the tables back exactly as they were loaded. */
+export async function resetPython(): Promise<void> {
+  await initPython();
+  return new Promise((resolve, reject) => {
+    pendingReset = { resolve, reject };
+    worker!.postMessage({ kind: 'reset' });
   });
 }
 
