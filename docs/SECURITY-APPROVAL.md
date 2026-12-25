@@ -111,7 +111,7 @@ cannot install anything, because nothing in the package is an executable program
 Windows.
 
 **What to conclude:** removing it is deleting a folder. It leaves nothing behind
-except the browser's own cache and the draft and recipes described in §B6, all of which clear
+except the browser's own cache and the draft, recipes and saved queries described in §B6, all of which clear
 with the browser's "Clear site data".
 
 ### B2. Run it with the network physically disconnected
@@ -171,7 +171,7 @@ file dialog. It has no ability to browse the machine's disk on its own.
 
 ### B6. Check what it leaves on the machine
 
-Three things, all local, all clearable:
+Four things, all local, all clearable:
 
 1. **A cache of the application's own files** (so it works offline). Application code
    only — never a user's spreadsheet.
@@ -183,11 +183,14 @@ Three things, all local, all clearable:
 3. **Recipes the user chose to save** — a name, the settings and the column names.
    No rows. If the recipe splits by *Custom grouping*, it also holds the values that
    were grouped, such as vendor names.
+4. **SQL queries the user chose to save** — the SQL, table and column names, cleaning
+   steps and the user's own checks. No rows, but anything the user typed into them is
+   kept, such as a vendor name or a trial balance figure.
 
 To inspect: F12 → **Application** → **Local Storage**. The keys are
-`exceltools.notebook.draft.v1` and `exceltools.recipes.v1`.
+`exceltools.notebook.draft.v1`, `exceltools.recipes.v1` and `exceltools.queries.v1`.
 
-To delete a recipe, press ✕ beside it in Recipes.
+To delete a recipe or a saved query, press ✕ beside it in Recipes or in Query.
 
 To turn the draft off: in the Python notebook, untick **"Keep a draft in this browser"**.
 That deletes the stored draft immediately and stops further writes. On a shared or

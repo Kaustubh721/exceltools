@@ -24,6 +24,15 @@ export interface Control {
   out?: number;
 }
 
+/** Checks from a file or from storage, less any that are damaged. */
+export function readControls(v: unknown): Control[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((k): k is Control => {
+    const a = k?.against;
+    return typeof k?.column === 'string' && (Number.isFinite(a?.figure) || (typeof a?.table === 'string' && typeof a?.column === 'string')) && (k.out === undefined || Number.isInteger(k.out));
+  });
+}
+
 export interface Base {
   name: string;
   sheet: SheetData;

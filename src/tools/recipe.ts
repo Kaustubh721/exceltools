@@ -9,6 +9,7 @@ import { cleanControls, CLEAN_DEFAULTS } from '../ui/cleanrules';
 import { splitControls } from '../ui/splitrule';
 import { buildSheet, buildSplit, confirmSize, SPLIT_OUTPUTS } from '../ui/deliver';
 import { handOver } from '../ui/checks';
+import { savedList } from '../ui/saved';
 import { el, button, selectField, checkboxList, radioGroup } from '../ui/controls';
 import { parseFile } from '../core/parser';
 import { columnLabels, type SplitRule } from '../core/transform';
@@ -113,34 +114,24 @@ function render(root: HTMLElement): void {
 }
 
 function renderSaved(root: HTMLElement): void {
-  const host = part(root, 'saved');
-  host.innerHTML = '';
-  const list = loadRecipes();
-  if (!list.length) return;
-  host.append(
-    el('div', { class: 'file-list-head' }, ['Saved recipes']),
-    el('div', { class: 'file-list' }, list.map((r) => {
-      const active = r.name === recipe?.name;
-      const use = button(active ? 'In use' : 'Use', () => {
-        adopt(active ? null : r);
+  part(root, 'saved').replaceChildren(
+    ...savedList<Recipe>({
+      title: 'Saved recipes',
+      what: 'recipe',
+      items: loadRecipes(),
+      active: recipe?.name,
+      describe: (r) => describeSteps(r.steps),
+      onUse: (r) => {
+        adopt(r);
         inputs = inputs.map(fit);
         render(root);
-      }, active ? 'btn' : 'btn-ghost');
-      use.title = active ? 'Stop using this recipe' : 'Use these settings';
-      const drop = button('✕', () => {
-        if (!confirm(`Delete the recipe "${r.name}"?`)) return;
+      },
+      onDelete: (r) => {
         deleteRecipe(r.name);
-        if (active) recipe = null;
+        if (r.name === recipe?.name) recipe = null;
         render(root);
-      }, 'btn-x');
-      drop.setAttribute('aria-label', `Delete recipe ${r.name}`);
-      return el('div', { class: 'file-row recipe-row' }, [
-        el('span', { class: 'file-name' }, [r.name]),
-        el('span', { class: 'file-meta' }, [`${describeSteps(r.steps)} · saved ${new Date(r.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`]),
-        use,
-        drop,
-      ]);
-    })),
+      },
+    }),
   );
 }
 

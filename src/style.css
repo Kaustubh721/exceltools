@@ -732,7 +732,9 @@ html, body { overflow: hidden; }
 .compare-rules { display: flex; flex-direction: column; gap: 12px; }
 
 /* ---- Recipes ---- */
-.file-list + .dropzone, #saved:not(:empty) + #dz { margin-top: 14px; }
+.file-list + .dropzone, #saved:not(:empty) + #dz, #saved:not(:empty) + #work { margin-top: 14px; }
+#work:not(:empty) { margin-bottom: 14px; }
+.save-note { margin-top: 8px; }
 .recipe-row .btn, .recipe-row .btn-ghost { min-height: 32px; padding: 5px 14px; }
 .recipe-steps { display: grid; gap: 10px; margin: 16px 0; }
 .recipe-step { border: 1px solid var(--rgy-rule); border-radius: var(--rgy-radius-sm); background: var(--rgy-panel); padding: 12px 16px; }

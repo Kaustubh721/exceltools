@@ -158,6 +158,7 @@ export const TOOLS: ToolDef[] = [
       'To clean a table first, open Manage beside it in the Your data panel and add steps, such as removing total rows or replacing "N/A". Your file is not changed, and each step shows what it did.',
       'Write SQL and run it with the button or Ctrl/⌘+Enter. Save as table keeps a result for your next query.',
       'Sanity checks under the result compare its totals with your tables. A total that grew usually means a join repeated some rows. You can add a check against a figure you know.',
+      'Save query keeps the SQL, cleaning steps and checks in this browser. Next month, press Use beside it and add the new files. They are recognised by their column names.',
       'Download the result as CSV, Excel or JSON.',
     ],
     helpNote: 'Runs on DuckDB in your browser. Joins, filters and aggregation are supported.',

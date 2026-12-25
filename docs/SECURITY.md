@@ -65,7 +65,7 @@ with the relaxation. Accepted deliberately, with these boundaries:
   profile on this machine; `connect-src 'self'` makes leaving impossible.
 - **No spreadsheet file is persisted.** Uploaded files live only in memory for
   the duration of a task, in every tool.
-- **Two things are kept, by design. First, the Python notebook draft.** So that a crashed
+- **Three things are kept, by design. First, the Python notebook draft.** So that a crashed
   tab or a closed window doesn't destroy an hour of work, the notebook keeps a
   copy of *itself* — cell code, notes, printed/tabular results, and how each table
   was cleaned (column names, and any value typed into a step) — under the
@@ -85,6 +85,13 @@ with the relaxation. Accepted deliberately, with these boundaries:
   the *Custom grouping* split, the values that were given a file name, such as
   vendor names, are part of the settings. The app says so on the screen.
   - **Clear it** with the ✕ beside the recipe, or by clearing site data.
+- **Third, the SQL queries a user chooses to save.** Nothing is written until *Save
+  query* is pressed. The `localStorage` key `exceltools.queries.v1`
+  (`src/core/savedquery.ts`) holds the SQL, table and column names, cleaning steps and
+  the user's own checks. It holds no rows. **It does hold what the user typed**, such as
+  a vendor name in the SQL or a trial balance figure in a check. The app says so beside
+  the button.
+  - **Clear it** with the ✕ beside the query, or by clearing site data.
   - Nothing else writes to `localStorage`, `sessionStorage`, IndexedDB, or
     cookies, and nothing writes a cookie at all.
 - The service worker (Workbox, `vite.config.ts`) caches **only application assets

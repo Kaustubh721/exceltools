@@ -14,6 +14,7 @@ import {
   type SplitPart,
   type SplitRule,
 } from './transform';
+import { createStore, type Kept } from './keep';
 import { guessHeader, headerCandidates, withHeader } from './header';
 import type { Run } from './evidence';
 import type { SheetData } from './types';
@@ -29,9 +30,7 @@ export interface RecipeSteps {
   output: RecipeOutput;
 }
 
-export interface Recipe {
-  name: string;
-  savedAt: number;
+export interface Recipe extends Kept {
   steps: RecipeSteps;
   /** Columns every input sheet had, and those only some had. */
   columns: string[];
@@ -158,28 +157,9 @@ export function describeSteps(s: RecipeSteps): string {
 
 // ---- Keeping -----------------------------------------------------------------
 
-const KEY = 'exceltools.recipes.v1';
+const store = createStore<Recipe>('exceltools.recipes.v1', 'recipe', (v) => {
+  const r = v as Recipe | null;
+  return typeof r?.name === 'string' && r.steps && Array.isArray(r.columns) && Array.isArray(r.sometimes) ? r : null;
+});
 
-export function loadRecipes(): Recipe[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]') as Recipe[];
-    return Array.isArray(list) ? list.filter((r) => typeof r?.name === 'string' && r.steps && Array.isArray(r.columns) && Array.isArray(r.sometimes)) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Save under its name, replacing one already called that. Throws if the browser
- *  refuses, so nobody believes a recipe was kept when it was not. */
-export function saveRecipe(recipe: Recipe): void {
-  const rest = loadRecipes().filter((r) => r.name !== recipe.name);
-  try {
-    localStorage.setItem(KEY, JSON.stringify([recipe, ...rest]));
-  } catch {
-    throw new Error('This browser did not allow the recipe to be saved.');
-  }
-}
-
-export function deleteRecipe(name: string): void {
-  localStorage.setItem(KEY, JSON.stringify(loadRecipes().filter((r) => r.name !== name)));
-}
+export const { load: loadRecipes, save: saveRecipe, remove: deleteRecipe } = store;

@@ -5,7 +5,7 @@
 // accepts any nbformat-4 notebook and keeps whatever outputs it can read, so a
 // notebook written by real Jupyter still shows its charts and results here.
 import { readSetups, type TableSetup } from './prepare';
-import type { Control } from './sanity';
+import { readControls, type Control } from './sanity';
 import type { CellValue } from './types';
 
 export type NotebookCellKind = 'code' | 'markdown';
@@ -222,14 +222,6 @@ export function setupsFromIpynb(json: string): TableSetup[] {
   } catch {
     return [];
   }
-}
-
-function readControls(v: unknown): Control[] {
-  if (!Array.isArray(v)) return [];
-  return v.filter((k): k is Control => {
-    const a = k?.against;
-    return typeof k?.column === 'string' && (Number.isFinite(a?.figure) || (typeof a?.table === 'string' && typeof a?.column === 'string')) && (k.out === undefined || Number.isInteger(k.out));
-  });
 }
 
 /** Parse an .ipynb file into cells, keeping any outputs it can render. */

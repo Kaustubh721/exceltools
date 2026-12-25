@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import * as XLSX from 'xlsx';
 import { existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { dropFile, gridRows } from './helpers';
+import { dropFile, gridRows, xlsxWithTable } from './helpers';
 
 const pandas = existsSync('public/pyodide') && readdirSync('public/pyodide').some((f) => f.startsWith('pandas-'));
 test.setTimeout(150_000);
@@ -140,4 +140,133 @@ test('Notebook: cleaning and checks survive saving and opening again', async ({ 
   await expect(page.locator('.schema-done')).toContainText('4 rows in the file, 3 used');
   await page.locator('.nb-toolbar button:has-text("Run all")').click();
   await expect(cell.locator('.sanity summary')).toHaveText('Sanity checks 2 agree', { timeout: 60_000 });
+});
+
+const MAY = csv('ABC Traders Ltd,,,,\nPurchase bills for May,,,,\nAmount,Inv,Branch,Bill Date,Vendor\n"2,000",B1,Pune,03/05/2025,Acme\nN/A,B2,Pune,04/05/2025,Beta\n"2,000",Total,,,\n');
+
+test('SQL: a saved query runs on next month\'s file, with columns moved', async ({ page }) => {
+  await page.goto('/#/tool/query');
+  await register(page, 'query', [['april.csv', BILLS], ['vendors.csv', VENDORS]]);
+  // Rename the way a user would, so the saved name is not the file's.
+  await page.locator('.schema-block', { hasText: 'april' }).locator('summary button').click();
+  await page.locator('.table-manager').getByLabel('Table name').fill('bills');
+  await page.click('button:has-text("Apply changes")');
+  await expect(page.locator('.table-manager')).toHaveCount(0);
+  await clean(page);
+  await sql(page, 'SELECT Vendor, SUM(Amount) AS paid FROM bills GROUP BY 1');
+  await page.getByLabel('Name for a new table').fill('by_vendor');
+  await page.click('button:has-text("Save as table")');
+  await expect(page.locator('.schema-name', { hasText: 'by_vendor' })).toBeVisible();
+  const query = 'SELECT Vendor, paid FROM by_vendor WHERE paid > 0';
+  await sql(page, query);
+  await page.locator('.sanity summary').click();
+  await page.getByLabel('Figure', { exact: true }).fill('1500');
+  await page.click('button:has-text("Add check")');
+  await page.getByLabel('Name for the saved query').fill('Vendor totals');
+  await page.click('button:has-text("Save query")');
+  await expect(page.locator('.recipe-row')).toContainText('Vendor totalsUses bills, vendors');
+
+  // What is kept is how, not what: no invoice numbers and no cities.
+  const kept = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(kept).toContain('by_vendor');
+  expect(kept).not.toMatch(/A1|Pune|Acme/);
+
+  // A new month, a new visit: title rows, columns in another order, one new.
+  await page.reload();
+  await page.locator('.recipe-row').getByRole('button', { name: 'Use' }).click();
+  await expect(page.locator('#work')).toContainText('bills, with columns Inv, Vendor, Bill Date, Amount');
+  await dropFile(page, '.dropzone', 'purchase may.csv', MAY);
+  await expect(page.locator('#work')).toContainText('vendors, with columns Vendor, City');
+  await dropFile(page, '.dropzone', 'party list.csv', VENDORS);
+  await dropFile(page, '.dropzone', 'notes.csv', csv('Remark\nchecked\n'));
+  await expect(page.locator('#work')).toContainText('The files match');
+  await expect(page.locator('.sheet-stage-row input.col-name').nth(0)).toHaveValue('bills');
+  await expect(page.locator('.sheet-stage-row input.col-name').nth(1)).toHaveValue('vendors');
+  await expect(page.locator('.sheet-stage-row input[type=checkbox]').nth(2)).not.toBeChecked();
+  await page.click('button:has-text("Register")');
+  await page.waitForSelector('.sql-editor');
+  await expect(page.locator('.sql-editor')).toHaveValue(query);
+  await expect(page.locator('.schema-name')).toHaveText(['bills', 'by_vendor', 'vendors']);
+  await expect(page.locator('.schema-block', { hasText: 'bills' }).first()).toContainText('Removed 1 row where "Inv" contains "total", with Amount 2,000');
+  await expect(page.locator('.schema-info').first()).toContainText('New since the query was saved: "Branch"');
+  await page.click('button:has-text("Run query")');
+  await page.waitForSelector('#result .grid-row');
+  expect((await gridRows(page)).map((r) => r.slice(1))).toEqual([['Acme', '2000']]);
+  // Last month's figure no longer holds, and that is said.
+  await page.locator('.sanity summary').click();
+  await expect(page.locator('.sanity')).toContainText('"paid" comes to 2,000, not the figure you gave, 1,500');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download result")')]);
+  expect(await readFile(await dl.path(), 'utf8')).toContain('Acme,2000');
+  await expect(page.locator('.checks-steps')).toContainText('Used the saved query "Vendor totals"');
+
+  await page.locator('.recipe-row .btn-x').click({ trial: true });
+  page.once('dialog', (d) => void d.accept());
+  await page.locator('.recipe-row .btn-x').click();
+  await expect(page.locator('.recipe-row')).toHaveCount(0);
+});
+
+test('SQL: a step whose column has gone is left out and said, and the query survives a new file', async ({ page }) => {
+  await page.goto('/#/tool/query');
+  await register(page, 'query', [['bills.csv', BILLS]]);
+  await clean(page);
+  await sql(page, 'SELECT Vendor FROM bills');
+  await page.getByLabel('Name for the saved query').fill('Q');
+  await page.click('button:has-text("Save query")');
+  await expect(page.locator('.recipe-row')).toHaveCount(1);
+
+  // Adding a file used to put the starter query back.
+  await page.click('button:has-text("Add more files")');
+  await dropFile(page, '.dropzone', 'vendors.csv', VENDORS);
+  await page.locator('.sheet-stage-row input[type=checkbox]').check();
+  await page.click('button:has-text("Register")');
+  await expect(page.locator('.schema-block')).toHaveCount(2);
+  await expect(page.locator('.sql-editor')).toHaveValue('SELECT Vendor FROM bills');
+
+  await page.reload();
+  await page.locator('.recipe-row').getByRole('button', { name: 'Use' }).click();
+  await dropFile(page, '.dropzone', 'june.csv', csv('Bill No,Vendor,Bill Date,Amount\nC1,Acme,03/06/2025,10\nTotal,,,10\n'));
+  await page.click('button:has-text("Register")');
+  await expect(page.locator('.schema-notes')).toContainText('This file has no "Inv"');
+  await expect(page.locator('.schema-notes')).toContainText('Saved cleaning step 1 was left out, because it uses "Inv"');
+  await expect(page.locator('#work')).toContainText('bills: Saved cleaning step 1 was left out');
+  await expect(page.locator('.schema-name')).toHaveText('bills');
+
+  await page.fill('.sql-editor', 'SELECT * FROM bills');
+  page.on('dialog', (d) => void d.accept());
+  await page.locator('.recipe-row').getByRole('button', { name: 'In use' }).click();
+  await expect(page.locator('#work')).toBeEmpty();
+  await page.locator('.recipe-row').getByRole('button', { name: 'Use', exact: true }).click();
+  // The file already here goes back to be set up again, under the same name.
+  await expect(page.locator('.sheet-stage-row input.col-name')).toHaveValue('bills');
+  await page.click('button:has-text("Register")');
+  await expect(page.locator('.sql-editor')).toHaveValue('SELECT Vendor FROM bills');
+  await expect(page.locator('.schema-name')).toHaveText('bills');
+});
+
+test('SQL: a saved query knows an Excel Table again, with its names, types and left-out columns', async ({ page }) => {
+  const book = (amount: string) => xlsxWithTable([['Order', 'Amount', 'City'], ['ORD-1', amount, 'Pune'], ['ORD-2', 'N/A', 'Goa']], 'Sales');
+  await page.goto('/#/tool/query');
+  await dropFile(page, '.dropzone', 'april.xlsx', book('1000'));
+  const card = page.locator('.source-card');
+  await card.locator('.field-input').first().fill('orders');
+  await card.locator('.col-row', { hasText: 'Order' }).locator('.col-name').fill('Order No');
+  await card.locator('.col-row', { hasText: 'Amount' }).locator('select').selectOption('number');
+  await card.locator('.col-row', { hasText: 'City' }).locator('input[type=checkbox]').uncheck();
+  await page.click('button:has-text("Register")');
+  await page.waitForSelector('.schema-block');
+  const query = 'SELECT * FROM orders';
+  expect(await sql(page, query)).toEqual([['ORD-1', '1000'], ['ORD-2', '']]);
+  await page.getByLabel('Name for the saved query').fill('Orders');
+  await page.click('button:has-text("Save query")');
+  await expect(page.locator('.recipe-row')).toHaveCount(1);
+
+  await page.reload();
+  await page.locator('.recipe-row').getByRole('button', { name: 'Use' }).click();
+  await dropFile(page, '.dropzone', 'may.xlsx', book('250'));
+  await expect(page.locator('.sheet-stage-row input.col-name')).toHaveValue('orders');
+  await page.click('button:has-text("Register")');
+  await expect(page.locator('.schema-col-name')).toHaveText(['Order No', 'Amount']);
+  await page.click('button:has-text("Run query")');
+  await page.waitForSelector('#result .grid-row');
+  expect((await gridRows(page)).map((r) => r.slice(1))).toEqual([['ORD-1', '250'], ['ORD-2', '']]);
 });

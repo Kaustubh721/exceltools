@@ -320,6 +320,18 @@ the Windows region setting, and Chrome often reports American English on PCs in
 India. So month first needs both American English and an American time zone. If only
 the other order fits every value in a column, that order is used.
 
+## Decision 20 — saved queries match files by column name
+
+A saved query (`src/core/savedquery.ts`) is run on a different file each month. Exports
+gain and move columns, so the notebook's rule (same columns, same order) would refuse
+most of them. Steps follow their column by name. If the column has gone, the step is
+left out and reported, never moved to a similar column. If two files fit a table equally
+well, the app pairs them and tells the user to check the names.
+
+Types found from the values are found again each time. Two are kept: types the user
+chose, and day-first or month-first order. A month with no date after the 12th cannot
+prove its order again.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,
