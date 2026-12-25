@@ -12,7 +12,7 @@
 // away from arithmetic, never promote it into arithmetic — the failure of
 // guessing wrong in that direction is a wrong total, which is the one outcome an
 // audit tool must not produce quietly.
-import { isoToSerial, readDate, regionOrder, type DateOrder } from './dates';
+import { isoToSerial, readDate, regionOrder, type DateOrder, remembered } from './dates';
 import { numberFromText } from './numtext';
 import type { CellValue, ColType } from './types';
 
@@ -116,11 +116,14 @@ export function detectColumn(name: string, values: CellValue[]): Detected {
 
   const region = regionOrder();
   const other: DateOrder = region === 'dmy' ? 'mdy' : 'dmy';
-  const as = (order: DateOrder) => filled.map((v) => (typeof v === 'string' ? readDate(v, order) : null));
+  const as = (order: DateOrder) => {
+    const read = remembered((v: string) => readDate(v, order));
+    return filled.map((v) => (typeof v === 'string' ? read(v) : null));
+  };
   let order = region;
   let dates = as(region);
   let read = dates.filter((d) => d !== null);
-  if (read.length && read.length < filled.length) {
+  if (read.length < filled.length && typeof filled[0] === 'string' && readDate(filled[0], other)) {
     // Excel would leave the odd ones as text and read the rest the wrong way
     // round. When the other order fits every value, that is the column's order.
     const swapped = as(other);
@@ -150,8 +153,8 @@ export function detectColumn(name: string, values: CellValue[]): Detected {
         : `"${name}" is read ${say(order)}, as Excel does in your region: ${shown(open)} is ${longDate(dates[open]!.iso)}.`,
     };
   }
-  const back = as(order === 'dmy' ? 'mdy' : 'dmy');
-  if (dates.every((d, i) => d || back[i])) {
+  const back = read.length ? as(other) : [];
+  if (read.length && dates.every((d, i) => d || back[i])) {
     return {
       type: 'text',
       doubt: `"${name}" has dates written both ways: ${shown(dates.findIndex((d) => d?.proves))} is ${say(order)} and ${shown(dates.findIndex((d) => !d))} is not. It stays as text, because the rest could be either. Check it against the source.`,

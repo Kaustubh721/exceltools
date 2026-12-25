@@ -37,6 +37,8 @@ export interface BaseTable {
   from: string[];
   steps: PrepStep[];
   types: ColType[];
+  /** The types the values call for, whatever was chosen. */
+  found: ColType[];
   /** What code and SQL see. */
   sheet: SheetData;
   log: StepLog[];
@@ -172,6 +174,7 @@ export function buildBase(name: string, raw: SheetData, opts: BaseOptions = {}):
     from: opts.from ?? raw.headers,
     steps,
     types,
+    found: found.map((f) => f.type),
     sheet,
     log,
     notes: [...losses, ...found.flatMap((f, i) => (!opts.quiet && types[i] === 'text' && f.doubt ? [f.doubt] : []))],

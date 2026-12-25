@@ -155,7 +155,7 @@ export const TOOLS: ToolDef[] = [
     status: 'ready',
     help: [
       'Add one or more files — each sheet becomes a table (names are shown above the editor).',
-      'To clean a table first, open Manage beside it in the Your data panel and add steps, such as removing total rows or replacing "N/A". Your file is not changed, and each step shows what it did.',
+      'Select a table on the left to open it. You see a line for each column with its blanks, unique values, range and total, and you can rename it, change its type, or add cleaning steps, such as removing total rows or replacing "N/A". Your file is not changed, and each step shows what it did.',
       'Write SQL and run it with the button or Ctrl/⌘+Enter. Save as table keeps a result for your next query.',
       'Sanity checks under the result compare its totals with your tables. A total that grew usually means a join repeated some rows. You can add a check against a figure you know.',
       'Save query keeps the SQL, cleaning steps and checks in this browser. Next month, press Use beside it and add the new files. They are recognised by their column names.',
@@ -174,9 +174,9 @@ export const TOOLS: ToolDef[] = [
     help: [
       'Add files, untick or rename what you want, then Register. Each sheet becomes a table called df_<name> — the first run starts Python, which takes a few seconds once.',
       'Each cell runs on its own — Shift+Enter runs it and moves on; the last line of a cell is displayed, and print() output and charts appear underneath. Cells remember each other, so build one step at a time. Run all starts again from your files as loaded, so running it twice gives the same answer.',
-      'Dates arrive as real dates and blanks as missing values. If a column could not be read safely, such as figures with an "N/A" among them, the Your data panel says so. Open Manage there to clean the table or choose a type. Cleaning steps are saved with the notebook.',
+      'Dates arrive as real dates and blanks as missing values. If a column could not be read safely, such as figures with an "N/A" among them, the table is marked "to check" on the left. Select it to see every column with its blanks, unique values, range and total, and to clean it or change a type. Cleaning steps are saved with the notebook.',
       'Sanity checks under each table result compare its totals with your tables. You can add a check against a figure you know, such as one from the trial balance.',
-      'If a step fails you get a plain-English explanation under the cell, with the technical detail folded away. Select a column in the Your data panel to drop its exact name into your code.',
+      'If a step fails you get a plain-English explanation under the cell, with the technical detail folded away. The arrow beside a table shows its column names. Select one to type it into your code.',
       'Not sure how to write a step? Use Copy for AI assistant in the Your data panel, paste it into the assistant of your choice with what you want in plain English, and paste the code back into a cell. Copy with first 5 rows sends a sample of the data too, so the assistant can see how your dates and amounts are actually written — real values, so use it knowingly.',
       'Your work is kept in this browser as you type, so a closed tab is recoverable. Save writes an .ipynb with your results and charts included — it opens in real Jupyter too.',
     ],

@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Eleven tools
-> live, plus native Excel Table import. 310 unit + 88 E2E tests in CI.
+> live, plus native Excel Table import. 316 unit + 89 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -76,7 +76,11 @@ added to your files.
 
 ### Cleaning base tables and checking results (Query and the notebook)
 
-- **Manage** a table to add cleaning steps: take out extra spaces, remove blank or
+- **Select a table** on the left to open it over the work area. Each column has one line:
+  filled, blank and unique counts, minimum, maximum, total and most common value. Names
+  and types are changed in that line. A column read as another type in another table is
+  pointed out, because matching on it would fail.
+- **Cleaning steps** are added there too: take out extra spaces, remove blank or
   repeated rows, remove or keep rows by a rule, replace a value, fill blanks from the
   row above, change to capitals. They run in order on a copy. Each step shows what it
   did, including the amounts on any rows it removed.
@@ -174,9 +178,6 @@ accountant can actually use it.
   code or data has changed since it ran is marked, and Export asks before using it.
 - **Export is checked.** The workbook is opened again and its rows and totals are
   compared with the notebook. The result is shown on screen.
-- **Manage a table after it is loaded**: click **Manage** beside it to see the
-  first five rows, rename columns, change a type, or take the table back out.
-  Registration is no longer one-way.
 - **In memory** tab shows every table and value Python is holding; the column
   list filters when a table is wide.
 - Colour is semantic and always paired with text: a cell's left stripe is green
@@ -225,9 +226,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **310 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **316 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **88 E2E tests**
+  error translation, draft storage and syntax highlighting — and **89 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -252,8 +253,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 310 unit tests (Vitest)
-npm run test:e2e   # 88 E2E tests (Playwright, against the production build)
+npm run test       # 316 unit tests (Vitest)
+npm run test:e2e   # 89 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```

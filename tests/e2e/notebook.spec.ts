@@ -51,7 +51,7 @@ test('values arrive as the file has them', async ({ page }) => {
   // "Yes" is still "Yes".
   expect((await run(page, 'len(df_reg[df_reg["Filed"] == "Yes"])')).text).toContain('150');
   await expect(page.locator('.schema-col', { hasText: 'Inv Date' })).toContainText('date');
-  await expect(page.locator('.schema-notes')).toHaveCount(0);
+  await expect(page.locator('.schema-look')).toHaveCount(0);
 });
 
 test('every kind of result shows, and shows as data', async ({ page }) => {
@@ -71,12 +71,18 @@ test('every kind of result shows, and shows as data', async ({ page }) => {
 
 test('a column that cannot be read safely is flagged, and can be settled', async ({ page }) => {
   await open(page, register('N/A'));
-  await expect(page.locator('.schema-notes')).toContainText('"Amount" is mostly figures, but 1 value is not, such as "N/A"');
+  await expect(page.locator('.schema-look')).toHaveText('1 to check');
   await run(page, 'df_reg["Days"].sum()');
-  await page.locator('.schema-notes button').click();
-  await page.locator('.table-manager .col-row', { hasText: 'Amount' }).locator('select').selectOption('number');
+  await page.locator('.schema-open').click();
+  const amount = page.locator('[data-column="Amount"]');
+  await expect(amount.locator('.tv-note')).toContainText('"Amount" is mostly figures, but 1 value is not, such as "N/A"');
+  await page.locator('.tv-look button').click();
+  await expect(amount).toBeInViewport();
+  await amount.locator('select').selectOption('number');
   await page.click('.table-manager button:has-text("Apply changes")');
-  await expect(page.locator('.schema-notes')).toContainText('1 value could not be read as a number and became blank, such as "N/A"');
+  await page.locator('.schema-open').click();
+  await expect(amount.locator('.tv-note')).toContainText('1 value could not be read as a number and became blank, such as "N/A"');
+  await page.click('button:has-text("Back to notebook")');
   // The result above was made from the old table.
   await expect(cell(page).locator('.nb-stale')).toHaveText('Your data has changed since this ran. Run it again.');
   expect((await run(page, 'df_reg["Amount"].sum()')).text).toContain('2980.0');

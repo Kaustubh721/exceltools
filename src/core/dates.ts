@@ -115,3 +115,17 @@ export function readDate(raw: string, order: DateOrder = 'dmy'): DateText | null
   const clock = `${pad(h)}:${min}:${sec}`;
   return { iso: clock === '00:00:00' ? day : `${day} ${clock}`, proves, ordered };
 }
+
+/** Remember the answer for each value. A ledger has the same few dates on
+ *  thousands of rows, and reading one is the slow part of loading it. */
+export function remembered<K, V>(read: (k: K) => V): (k: K) => V {
+  const known = new Map<K, V>();
+  return (k) => {
+    const had = known.get(k);
+    if (had !== undefined || known.has(k)) return had as V;
+    const v = read(k);
+    // A column where every value differs gains nothing from being remembered.
+    if (known.size < 10_000) known.set(k, v);
+    return v;
+  };
+}

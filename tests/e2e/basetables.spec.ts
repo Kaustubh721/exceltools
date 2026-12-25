@@ -37,7 +37,7 @@ async function clean(page: Page): Promise<void> {
   await expect(page.locator('.table-manager').getByLabel('Type of Amount')).toHaveValue('number');
   await page.click('button:has-text("Apply changes")');
   await expect(page.locator('.table-manager')).toHaveCount(0);
-  await expect(page.locator('.schema-done')).toContainText('4 rows in the file, 3 used');
+  await expect(page.locator('.schema-block', { hasText: 'bills' }).first().locator('.schema-done')).toHaveText('Cleaned, 1 row removed');
 }
 
 const sql = async (page: Page, q: string) => {
@@ -51,8 +51,14 @@ test('SQL: clean the base table, then a repeated join is caught', async ({ page 
   await page.goto('/#/tool/query');
   await register(page, 'query', [['bills.csv', BILLS], ['vendors.csv', VENDORS]]);
   // 03/04/2025 is a date, read as Excel reads it here, and the panel says so.
-  await expect(page.locator('.schema-info')).toContainText('"03/04/2025" is 3 April 2025');
-  await expect(page.locator('.schema-notes')).toContainText('"Amount" is mostly figures');
+  await expect(page.locator('.schema-look')).toHaveText('1 to check');
+  await page.locator('.schema-block', { hasText: 'bills' }).locator('.schema-open').click();
+  await expect(page.locator('.table-manager .schema-info')).toContainText('Bill Date is read day first, as Excel does in your region: "03/04/2025" is 3 April 2025');
+  await expect(page.locator('[data-column="Amount"] .tv-note')).toContainText('"Amount" is mostly figures');
+  // The view takes the place of the query, and gives it back.
+  await expect(page.locator('.sql-editor')).toBeHidden();
+  await page.click('button:has-text("Back to query")');
+  await expect(page.locator('.sql-editor')).toBeVisible();
   await clean(page);
   expect(await sql(page, 'SELECT month("Bill Date") AS m, SUM(Amount) AS "Total Amount" FROM bills GROUP BY 1')).toEqual([['4', '1500']]);
   await expect(page.locator('.sanity summary')).toHaveText('Sanity checks 1 agrees');
@@ -137,7 +143,7 @@ test('Notebook: cleaning and checks survive saving and opening again', async ({ 
   await chooser.setFiles({ name: 'again.ipynb', mimeType: 'application/json', buffer: Buffer.from(text) });
   await page.click('button:has-text("I have read the steps")');
   await register(page, 'python', [['april bills.csv', BILLS]]); // another name: the notebook's own is offered
-  await expect(page.locator('.schema-done')).toContainText('4 rows in the file, 3 used');
+  await expect(page.locator('.schema-done')).toHaveText('Cleaned, 1 row removed');
   await page.locator('.nb-toolbar button:has-text("Run all")').click();
   await expect(cell.locator('.sanity summary')).toHaveText('Sanity checks 2 agree', { timeout: 60_000 });
 });
@@ -187,8 +193,10 @@ test('SQL: a saved query runs on next month\'s file, with columns moved', async 
   await page.waitForSelector('.sql-editor');
   await expect(page.locator('.sql-editor')).toHaveValue(query);
   await expect(page.locator('.schema-name')).toHaveText(['bills', 'by_vendor', 'vendors']);
-  await expect(page.locator('.schema-block', { hasText: 'bills' }).first()).toContainText('Removed 1 row where "Inv" contains "total", with Amount 2,000');
-  await expect(page.locator('.schema-info').first()).toContainText('New since the query was saved: "Branch"');
+  await page.locator('.schema-block', { hasText: 'bills' }).first().locator('.schema-open').click();
+  await expect(page.locator('.prep-effect').first()).toHaveText('Removed 1 row where "Inv" contains "total", with Amount 2,000');
+  await expect(page.locator('.tv-notes')).toContainText('New since the query was saved: "Branch"');
+  await page.click('button:has-text("Back to query")');
   await page.click('button:has-text("Run query")');
   await page.waitForSelector('#result .grid-row');
   expect((await gridRows(page)).map((r) => r.slice(1))).toEqual([['Acme', '2000']]);
@@ -226,8 +234,10 @@ test('SQL: a step whose column has gone is left out and said, and the query surv
   await page.locator('.recipe-row').getByRole('button', { name: 'Use' }).click();
   await dropFile(page, '.dropzone', 'june.csv', csv('Bill No,Vendor,Bill Date,Amount\nC1,Acme,03/06/2025,10\nTotal,,,10\n'));
   await page.click('button:has-text("Register")');
-  await expect(page.locator('.schema-notes')).toContainText('This file has no "Inv"');
-  await expect(page.locator('.schema-notes')).toContainText('Saved cleaning step 1 was left out, because it uses "Inv"');
+  await page.locator('.schema-open').click();
+  await expect(page.locator('.tv-notes')).toContainText('This file has no "Inv"');
+  await expect(page.locator('.tv-notes')).toContainText('Saved cleaning step 1 was left out, because it uses "Inv"');
+  await page.click('button:has-text("Back to query")');
   await expect(page.locator('#work')).toContainText('bills: Saved cleaning step 1 was left out');
   await expect(page.locator('.schema-name')).toHaveText('bills');
 
@@ -269,4 +279,45 @@ test('SQL: a saved query knows an Excel Table again, with its names, types and l
   await page.click('button:has-text("Run query")');
   await page.waitForSelector('#result .grid-row');
   expect((await gridRows(page)).map((r) => r.slice(1))).toEqual([['ORD-1', '250'], ['ORD-2', '']]);
+});
+
+test('the table view: figures for each column, editing in place, and no change lost by accident', async ({ page }) => {
+  await page.goto('/#/tool/query');
+  await register(page, 'query', [
+    ['bills.csv', csv('Inv,Vendor Code,Bill Date,Amount\n0099,V1,03/04/2025,1000.25\n0100,V2,15/04/2025,\n0101,V1,01/04/2025,500\n')],
+    ['vendors.csv', csv('Vendor Code,City\n1,Pune\n2,Goa\n')],
+  ]);
+  // The panel is a list. Column names are behind the arrow, and type themselves.
+  await expect(page.locator('.schema-meta')).toHaveText(['3 rows · 4 columns', '2 rows · 2 columns']);
+  await expect(page.locator('.schema-col:visible')).toHaveCount(0);
+  await page.locator('.schema-block', { hasText: 'bills' }).locator('summary').click({ position: { x: 10, y: 14 } });
+  await page.fill('.sql-editor', 'SELECT ');
+  await page.locator('.schema-col', { hasText: 'Bill Date' }).click();
+  await expect(page.locator('.sql-editor')).toHaveValue('SELECT "Bill Date"');
+
+  await page.locator('.schema-block', { hasText: 'bills' }).locator('.schema-open').click();
+  const figures = async (c: string) => (await page.locator(`[data-column="${c}"] td`).allInnerTexts()).slice(2).map((t) => t.replace(/\s+/g, ' ').trim());
+  await expect(page.locator('.col-stat')).toHaveCount(4);
+  // Filled, blank, unique, minimum, maximum, total, most common.
+  expect(await figures('Inv')).toEqual(['3', '–', '3 all', '0099', '0101', '–', '–']);
+  expect(await figures('Bill Date')).toEqual(['3', '–', '3 all', '1 Apr 2025', '15 Apr 2025', '–', '–']);
+  expect(await figures('Amount')).toEqual(['2', '1', '2 all', '500', '1,000.25', '1,500.25', '–']);
+  expect(await figures('Vendor Code')).toEqual(['3', '–', '2', '–', '–', '–', 'V1 × 2']);
+  // Text here, a number there: a join on it would not match.
+  await expect(page.locator('[data-column="Vendor Code"] .tv-note')).toContainText('a number in vendors');
+
+  const apply = page.locator('button:has-text("Apply changes")');
+  await expect(apply).toBeDisabled();
+  await page.getByLabel('Name for Inv').fill('Invoice');
+  await expect(apply).toBeEnabled();
+  // Opening another table asks first.
+  const asked: string[] = [];
+  page.once('dialog', (d) => (asked.push(d.message()), void d.dismiss()));
+  await page.locator('.schema-block', { hasText: 'vendors' }).locator('.schema-open').click();
+  await expect.poll(() => asked).toEqual(['Leave bills without applying your changes?']);
+  await expect(page.getByLabel('Table name', { exact: true })).toHaveValue('bills');
+  await expect(page.locator('.schema-block.is-active')).toHaveAttribute('data-table', 'bills');
+  await apply.click();
+  await expect(page.locator('.schema-col-name').first()).toHaveText('Invoice');
+  await expect(page.locator('.sql-editor')).toHaveValue('SELECT "Bill Date"');
 });

@@ -22,10 +22,11 @@ import { pickColumns, typesOf } from '../core/source';
 import { buildBase, setupOf, tableSteps, tableTallies, type BaseTable, type BaseOptions, type TableSetup } from '../core/prepare';
 import { checkResult } from '../core/sanity';
 import { sanityBlock } from '../ui/sanity';
-import { openTableManager, tableNotes } from '../ui/tablemanager';
+import { closeTableView, leaveTableView, markOpenTable, openTableManager, showColumn } from '../ui/tablemanager';
+import { copyButtons, tableList } from '../ui/tablelist';
 import { downloadBlob, pickFiles } from '../core/fileio';
 import { toIpynb, fromIpynb, titleFromIpynb, setupsFromIpynb, renderMarkdown, type NotebookCell } from '../core/notebook';
-import { profileColumn, describeColumn, schemaTextForAI } from '../core/schema';
+import { inferColumnKind, schemaTextForAI } from '../core/schema';
 import { explainPythonError } from '../core/pyerrors';
 import { saveDraft, loadDraft, clearDraft, describeAge, isDraftEnabled, setDraftEnabled } from '../core/nbstore';
 import { sanitizeColumnNames } from '../core/coltype';
@@ -142,6 +143,7 @@ export function mountPython(host: HTMLElement): void {
       <div id="restore"></div>
       <div id="dz"></div>
       <div id="setup"></div>
+      <div id="manage"></div>
       <div id="nbtools"></div>
       <div id="nbchecks"></div>
       <div id="nb"></div>
@@ -207,6 +209,7 @@ async function chooseFiles(): Promise<void> {
  * superseded throws its results away rather than staging them behind your back.
  */
 async function addFiles(files: File[]): Promise<void> {
+  leaveTableView();
   const token = ++state.loadToken;
   const setupHost = q('#setup');
   setupHost.innerHTML = '';
@@ -330,7 +333,7 @@ function renderSetup(): void {
       // You are working now — the onboarding chrome gets out of the way.
       renderDropzone(false);
       const look = state.registered.reduce((n, r) => n + r.notes.length, 0);
-      if (look) toast(`Ready, but ${look} column${look === 1 ? ' needs' : 's need'} a look first. See the Your data panel.`, 'warning', 9000);
+      if (look) toast(`Ready, but ${look} column${look === 1 ? ' needs' : 's need'} a look first. Open the table marked "to check" on the left.`, 'warning', 9000);
       else toast(`${state.registered.length} table(s) ready to use.`, 'success', 3000);
     } catch (e) {
       host.innerHTML = '';
@@ -413,6 +416,9 @@ async function reregister(): Promise<void> {
 
 // ---- right rail: your tables, and what's in memory --------------------------
 
+/** Tables whose column names are showing in the panel. */
+const openColumns = new Set<string>();
+
 function renderRail(): void {
   const host = openDataPanel({
     title: 'Your data',
@@ -452,88 +458,33 @@ function renderRail(): void {
     }
   };
 
-  const copyBtn = button('Copy for AI assistant', () => void copy(
-    0,
-    'Copied: your column names and types, no data. Paste it into your AI assistant, add what you want in plain English, then paste the code back here.',
-  ), 'btn-ghost');
-  copyBtn.title = 'Table names, column names and column types only — no cell values leave this panel';
-
-  const copyRowsBtn = button(`Copy with first ${AI_SAMPLE_ROWS} rows`, () => void copy(
-    AI_SAMPLE_ROWS,
-    `Copied, including the first ${AI_SAMPLE_ROWS} rows of each table — real data from your file. Check what you are pasting if the assistant is outside your firm.`,
-  ), 'btn-ghost');
-  copyRowsBtn.title = `Adds the first ${AI_SAMPLE_ROWS} rows of each table, so the assistant can see how dates, amounts and codes are actually written`;
-
+  const pandas = state.engine?.pandas !== false;
   host.append(
-    // The panel is already headed "Your data"; this says the one thing the
-    // heading cannot — how to name a table in code.
-    el('div', { class: 'schema-head' }, [
-      el('div', { class: 'panel-hint' }, [
-        state.engine?.pandas === false ? 'Use tables["name"] in code' : 'Use df_<name> in code',
-      ]),
-      el('div', { class: 'schema-copy' }, [copyBtn, copyRowsBtn]),
+    ...(pandas ? [] : [el('div', { class: 'panel-hint' }, ['Use tables["name"] in code'])]),
+    ...tableList(
+      state.registered.map((r) => ({
+        name: r.name,
+        label: pandas ? `df_${r.name}` : r.name,
+        rows: r.sheet.totalRows,
+        columns: r.sheet.headers.map((h, i) => ({ name: h, type: inferColumnKind(r.sheet, i) })),
+        base: r,
+      })),
+      { open: openColumns, onOpen: manageTable, onColumn: (c) => void (showColumn(c) || insertAtCursor(JSON.stringify(c))) },
+    ),
+    copyButtons([
+      {
+        label: 'Copy for AI assistant',
+        title: 'Table names, column names and column types only — no cell values leave this panel',
+        run: () => void copy(0, 'Copied: your column names and types, no data. Paste it into your AI assistant, add what you want in plain English, then paste the code back here.'),
+      },
+      {
+        label: `Copy with first ${AI_SAMPLE_ROWS} rows`,
+        title: `Adds the first ${AI_SAMPLE_ROWS} rows of each table, so the assistant can see how dates, amounts and codes are actually written`,
+        run: () => void copy(AI_SAMPLE_ROWS, `Copied, including the first ${AI_SAMPLE_ROWS} rows of each table — real data from your file. Check what you are pasting if the assistant is outside your firm.`),
+      },
     ]),
   );
-
-  // A wide table has fifty columns; scanning them by eye is not a plan.
-  const totalCols = state.registered.reduce((n, r) => n + r.sheet.headers.length, 0);
-  if (totalCols > 12) {
-    const filter = el('input', {
-      class: 'field-input rail-filter',
-      type: 'search',
-      placeholder: `Find a column (${totalCols})`,
-      'aria-label': 'Filter columns',
-    }) as HTMLInputElement;
-    filter.addEventListener('input', () => {
-      const term = filter.value.trim().toLowerCase();
-      for (const col of host.querySelectorAll<HTMLElement>('.schema-col')) {
-        col.hidden = !!term && !(col.dataset.name ?? '').includes(term);
-      }
-      for (const block of host.querySelectorAll<HTMLDetailsElement>('.schema-block')) {
-        const hits = block.querySelectorAll('.schema-col:not([hidden])').length;
-        block.hidden = !!term && hits === 0;
-        if (term) block.open = true;
-      }
-    });
-    host.append(filter);
-  }
-
-  const list = el('div', { class: 'schema-detail' });
-  for (const r of state.registered) {
-    list.append(
-      el('details', { class: 'schema-block', open: '' }, [
-        el('summary', {}, [
-          el('span', { class: 'schema-name' }, [state.engine?.pandas === false ? r.name : `df_${r.name}`]),
-          el('span', { class: 'schema-meta' }, [` — ${r.sheet.totalRows.toLocaleString()} rows`]),
-          // The way in to everything you can do to a table after it is loaded:
-          // look at it, rename its columns, retype them, or take it back out.
-          (() => {
-            const b = button('Manage', () => manageTable(r.name), 'btn-ghost schema-manage');
-            b.title = `Clean, rename columns, set types or remove ${r.name}`;
-            b.addEventListener('click', (e) => e.preventDefault());
-            return b;
-          })(),
-        ]),
-        ...tableNotes(r, () => manageTable(r.name)),
-        el('div', { class: 'schema-cols-list' },
-          r.sheet.headers.map((h, i) => {
-            // Kind, blanks and distinct values: enough to know before you total
-            // a column whether anything is missing from it.
-            const p = profileColumn(r.sheet, i);
-            const col = el('div', { class: 'schema-col', 'data-name': h.toLowerCase(), title: `Insert "${h}" into the cell you are editing` }, [
-              el('span', { class: 'schema-col-name' }, [h]),
-              el('span', { class: `schema-col-type${p.blanks > 0 ? ' has-blanks' : ''}` }, [describeColumn(p)]),
-            ]);
-            // Clicking a column drops its name into the focused cell — no typing,
-            // no transcription errors on headings with spaces or odd casing.
-            col.addEventListener('click', () => insertAtCursor(`"${h}"`));
-            return col;
-          }),
-        ),
-      ]),
-    );
-  }
-  host.append(list);
+  markOpenTable();
 }
 
 // ---- managing a table after it is registered --------------------------------
@@ -550,8 +501,9 @@ function renderRail(): void {
 function manageTable(tableName: string): void {
   const at = state.registered.findIndex((r) => r.name === tableName);
   if (at < 0) return;
-  const host = q('#setup');
-  openTableManager(host, state.registered[at], {
+  openTableManager(q('#manage'), state.registered[at], {
+    from: 'notebook',
+    others: state.registered.filter((_, i) => i !== at),
     columnNames: sanitizeColumnNames,
     tableName: (asked) => pyIdentLocal(asked, tableName),
     apply: async (next) => {
@@ -582,7 +534,7 @@ async function removeTable(name: string): Promise<void> {
   state.setups = state.setups.filter((t) => t.name !== name);
   state.expectedTables = state.expectedTables.filter((t) => t !== name);
   dataChanged();
-  q('#setup').innerHTML = '';
+  closeTableView();
   renderRail();
   renderDropzone(!state.registered.length);
   refreshPlaceholders();

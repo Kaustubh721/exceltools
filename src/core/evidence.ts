@@ -52,12 +52,24 @@ function figureOf(v: CellValue): number | null {
 
 const isBlank = (v: CellValue | undefined): boolean => v === null || v === undefined || v === '';
 
+/** Neumaier's summation: thousands of paise add up without drifting. */
+export function createSum(): { add: (n: number) => void; value: () => number } {
+  let sum = 0;
+  let lost = 0;
+  return {
+    add(n) {
+      const t = sum + n;
+      lost += Math.abs(sum) >= Math.abs(n) ? sum - t + n : n - t + sum;
+      sum = t;
+    },
+    value: () => sum + lost,
+  };
+}
+
 /** Count the filled rows and total every column. */
 export function measure(rows: CellValue[][], headers: string[]): Measure {
   const columns = columnLabels(headers).map((label, c): ColumnTotal => {
-    // Neumaier's summation: thousands of paise add up without drifting.
-    let sum = 0;
-    let lost = 0;
+    const sum = createSum();
     const out = { label, sum: 0, size: 0, figures: 0, asText: 0, filled: 0, unread: 0, unreadSum: 0 };
     for (const r of rows) {
       const v = r[c];
@@ -76,11 +88,9 @@ export function measure(rows: CellValue[][], headers: string[]): Measure {
       out.figures++;
       if (typeof v === 'string') out.asText++;
       out.size += Math.abs(n);
-      const t = sum + n;
-      lost += Math.abs(sum) >= Math.abs(n) ? sum - t + n : n - t + sum;
-      sum = t;
+      sum.add(n);
     }
-    out.sum = sum + lost;
+    out.sum = sum.value();
     return out;
   });
   return { rows: rows.filter((r) => r.some((v) => !isBlank(v))).length, columns };

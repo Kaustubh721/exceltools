@@ -332,6 +332,17 @@ Types found from the values are found again each time. Two are kept: types the u
 chose, and day-first or month-first order. A month with no date after the 12th cannot
 prove its order again.
 
+## Decision 21 — the panel lists tables, and the table view holds the detail
+
+The data panel used to show every column with its counts and notes. With three ordinary
+tables, 4 of 41 columns were in sight. The panel now has a short entry for each table,
+and column names behind an arrow, because code has to spell them exactly.
+
+Selecting a table opens it over the work area (`src/ui/tablemanager.ts`), hiding the
+notebook or query until the user goes back. Column figures (`src/core/colstats.ts`) are
+shown only where they mean something: no total for invoice numbers, and no first and last
+in the alphabet for names. A number series held as text does get a range.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

@@ -102,6 +102,8 @@ describe('detectColumnType', () => {
     expect(detectColumn('Date', ['03/04/2025', '15/04/2025'])).toEqual({ type: 'dmy' });
     // Excel here would read the first as 3 April and leave the second as text.
     expect(detectColumn('Date', ['03/04/2025', '04/15/2025'])).toEqual({ type: 'mdy', note: '"Date" is read month first, because "04/15/2025" can only be that.' });
+    // None of them fits the region's order, which is no reason to give up.
+    expect(detectColumn('Date', ['04/15/2025', '04/16/2025'])).toEqual({ type: 'mdy', note: '"Date" is read month first, because "04/15/2025" can only be that.' });
     expect(detectColumn('Date', ['15/04/2025', '04/15/2025', '03/04/2025']).doubt).toContain('written both ways');
     expect(detectColumn('Date', ['2025-04-03', '03/04/2025']).type).toBe('dmy');
     expect(detectColumn('Date', ['2025-04-03', '15/04/2025']).doubt).toContain('swapped day and month');

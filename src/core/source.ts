@@ -2,7 +2,7 @@
 // SheetData: column selection, renaming, and type coercion (or skip). Pure and
 // testable — no SheetJS, no DOM.
 import { detectColumnType, readNumber, sanitizeColumnNames } from './coltype';
-import { readDate, regionOrder } from './dates';
+import { readDate, regionOrder, remembered } from './dates';
 import type { DateOrder } from './dates';
 import type { TableDef, SourceSpec, SourceColumn, ColType, ColumnKind, SheetData, CellValue } from './types';
 
@@ -76,12 +76,13 @@ export function applyTypes(raw: SheetData, asked: ColType[]): { sheet: SheetData
   });
   const sheetTypes = types.map((t): ColumnKind => (t === 'dmy' || t === 'mdy' ? 'date' : t === 'auto' ? 'text' : t));
   const region = regionOrder();
+  const readers = types.map((t) => remembered((v: string | number | boolean) => coerceCell(v, t, region)));
   const lost = types.map(() => ({ n: 0, example: '' }));
   const rows = raw.rows.map((r) =>
     types.map((t, i) => {
       const v = r[i] ?? null;
       if (v === null || (typeof v === 'string' && v.trim() === '')) return null;
-      const out = coerceCell(v, t, region);
+      const out = t === 'text' ? String(v) : readers[i](v);
       if (out === null && !lost[i].n++) lost[i].example = String(v).slice(0, 40);
       return out;
     }),

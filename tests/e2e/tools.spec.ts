@@ -264,7 +264,7 @@ test('Query: rename a staged sheet and read the schema panel', async ({ page }) 
   await page.click('button:has-text("Register")');
   await page.waitForSelector('.schema-block', { timeout: 60_000 });
   // Renamed table appears in the schema reference with real DuckDB types.
-  await page.locator('.schema-block summary:has-text("payroll")').click();
+  await expect(page.locator('.schema-block summary')).toContainText('payroll');
   const types = await page.locator('.schema-col-type').allTextContents();
   expect(types.length).toBeGreaterThan(0);
   expect(types.join(' ')).toMatch(/BIGINT|DOUBLE|VARCHAR/);

@@ -7,7 +7,7 @@
 // is left out and reported: guessing another column would clean the wrong one.
 import { createStore, type Kept } from './keep';
 import { headerCandidates } from './header';
-import { detectTypes, readSetups, runSteps, setupOf, type BaseTable, type PrepStep, type TableSetup } from './prepare';
+import { readSetups, setupOf, type BaseTable, type PrepStep, type TableSetup } from './prepare';
 import { readControls, type Control } from './sanity';
 import type { ColType, SheetData } from './types';
 
@@ -35,8 +35,7 @@ const key = (h: string): string => h.trim().toLowerCase();
  *  values. One the user chose stays, and so does the order dates were read in:
  *  a month with no day after the 12th would not prove it. */
 export function keepSetup(t: BaseTable): TableSetup {
-  const found = detectTypes(runSteps(t.raw, t.steps).sheet, true);
-  return { ...setupOf(t), types: t.types.map((x, i) => (x === found[i].type && x !== 'dmy' && x !== 'mdy' ? 'auto' : x)) };
+  return { ...setupOf(t), types: t.types.map((x, i) => (x === t.found[i] && x !== 'dmy' && x !== 'mdy' ? 'auto' : x)) };
 }
 
 // ---- Finding which file is which ----------------------------------------------

@@ -13,7 +13,8 @@ import { parseFile } from '../core/parser';
 import { buildDefaultSpec, pickColumns, typesOf } from '../core/source';
 import { buildBase, tableSteps, tableTallies, type BaseTable } from '../core/prepare';
 import { checkResult, limitOf, tablesInSql, type Control } from '../core/sanity';
-import { openTableManager, tableNotes } from '../ui/tablemanager';
+import { closeTableView, leaveTableView, markOpenTable, openTableManager, showColumn } from '../ui/tablemanager';
+import { copyButtons, tableList, type ListedTable } from '../ui/tablelist';
 import { sanityBlock } from '../ui/sanity';
 import { handOver as handOverFile } from '../ui/checks';
 import { buildSheet } from '../ui/deliver';
@@ -123,6 +124,7 @@ function renderDropzone(root: HTMLElement, expanded: boolean): void {
 }
 
 async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
+  leaveTableView();
   const setupHost = root.querySelector<HTMLElement>('#setup')!;
   setupHost.innerHTML = `<div class="loading">Reading files…</div>`;
 
@@ -228,7 +230,7 @@ function renderSetup(root: HTMLElement): void {
     // You are working now — the onboarding chrome gets out of the way.
     renderDropzone(root, false);
     const look = tables.reduce((n, t) => n + t.notes.length, 0);
-    if (look) toast(`Ready, but ${look} point${look === 1 ? ' needs' : 's need'} a look first. See the Your data panel.`, 'warning', 9000);
+    if (look) toast(`Ready, but ${look} point${look === 1 ? ' needs' : 's need'} a look first. Open the table marked "to check" on the left.`, 'warning', 9000);
     else toast('Tables registered.', 'success', 3000);
   });
 
@@ -344,7 +346,7 @@ async function adopt(root: HTMLElement, q: SavedQuery | null): Promise<void> {
     tables = [];
     sqlText = q.sql;
     controls = q.controls;
-    root.querySelector<HTMLElement>('#manage')!.innerHTML = '';
+    closeTableView();
     root.querySelector<HTMLElement>('#result')!.innerHTML = '';
   }
   work = q;
@@ -467,64 +469,37 @@ async function renderSchema(): Promise<void> {
     }
   };
 
-  const copyBtn = button('Copy schema for AI', () => void copy(
-    false,
-    'Copied: your table and column names, no data. Paste it into your AI assistant along with what you want.',
-  ), 'btn-ghost');
-  copyBtn.title = 'Table names, column names and column types only — no cell values leave this panel';
-
-  const copyRowsBtn = button(`Copy with first ${AI_SAMPLE_ROWS} rows`, () => void copy(
-    true,
-    `Copied, including the first ${AI_SAMPLE_ROWS} rows of each table — real data from your file. Check what you are pasting if the assistant is outside your firm.`,
-  ), 'btn-ghost');
-  copyRowsBtn.title = `Adds the first ${AI_SAMPLE_ROWS} rows of each table, so the assistant can see how dates, amounts and codes are actually written`;
-
-  // The panel is already titled "Your data"; this says the one thing the title
-  // does not — that these names are what your SQL has to say.
-  const head = el('div', { class: 'schema-head' }, [
-    el('div', { class: 'panel-hint' }, ['Use these names in your SQL']),
-    el('div', { class: 'schema-copy' }, [copyBtn, copyRowsBtn]),
-  ]);
-
-  const list = el('div', { class: 'schema-detail' });
-  if (schemas.length) {
-    for (const s of schemas) {
-      list.append(
-        // Open by default — the schema is a live reference while writing SQL.
-        el('details', { class: 'schema-block', open: '' }, [
-          el('summary', {}, [
-            el('span', { class: 'schema-name' }, [s.table]),
-            el('span', { class: 'schema-meta' }, [` — ${s.rows.toLocaleString()} rows · ${s.columns.length} columns`]),
-            ...(tables.some((t) => t.name === s.table) ? [manageButton(s.table)] : []),
-          ]),
-          ...tables.filter((t) => t.name === s.table).flatMap((t) => tableNotes(t, () => manage(t.name))),
-          el('div', { class: 'schema-cols-list' },
-            s.columns.map((c) => el('div', { class: 'schema-col' }, [
-              el('span', { class: 'schema-col-name' }, [c.name]),
-              el('span', { class: 'schema-col-type' }, [c.type]),
-            ])),
-          ),
-        ]),
-      );
-    }
-  } else {
-    for (const t of tables) {
-      list.append(
-        el('div', { class: 'schema-table' }, [
-          el('span', { class: 'schema-name' }, [t.name]),
-          el('span', { class: 'schema-meta' }, [` — ${t.sheet.totalRows.toLocaleString()} rows`]),
-        ]),
-      );
-    }
-  }
-  host.append(head, list);
+  const listed: ListedTable[] = (schemas.length
+    ? schemas.map((x) => ({ name: x.table, rows: x.rows, columns: x.columns }))
+    : tables.map((t) => ({ name: t.name, rows: t.sheet.totalRows, columns: t.sheet.headers.map((h) => ({ name: h, type: '' })) }))
+  ).map((x) => ({ ...x, base: tables.find((t) => t.name === x.name) }));
+  host.append(
+    ...tableList(listed, { open: openColumns, onOpen: manage, onColumn: (c) => void (showColumn(c) || insertColumn(c)) }),
+    copyButtons([
+      {
+        label: 'Copy schema for AI',
+        title: 'Table names, column names and column types only — no cell values leave this panel',
+        run: () => void copy(false, 'Copied: your table and column names, no data. Paste it into your AI assistant along with what you want.'),
+      },
+      {
+        label: `Copy with first ${AI_SAMPLE_ROWS} rows`,
+        title: `Adds the first ${AI_SAMPLE_ROWS} rows of each table, so the assistant can see how dates, amounts and codes are actually written`,
+        run: () => void copy(true, `Copied, including the first ${AI_SAMPLE_ROWS} rows of each table — real data from your file. Check what you are pasting if the assistant is outside your firm.`),
+      },
+    ]),
+  );
+  markOpenTable();
 }
 
-function manageButton(name: string): HTMLElement {
-  const b = button('Manage', () => manage(name), 'btn-ghost schema-manage');
-  b.title = `Clean, rename columns, set types or remove ${name}`;
-  b.addEventListener('click', (e) => e.preventDefault());
-  return b;
+/** Tables whose column names are showing in the panel. */
+const openColumns = new Set<string>();
+
+/** Type a column's name into the query, quoted when SQL needs that. */
+function insertColumn(name: string): void {
+  const ta = document.querySelector<HTMLTextAreaElement>('#editor .sql-editor');
+  if (!ta) return;
+  ta.focus();
+  document.execCommand('insertText', false, /^[a-z_][a-z0-9_]*$/i.test(name) ? name : `"${name.replace(/"/g, '""')}"`);
 }
 
 function manage(name: string): void {
@@ -542,6 +517,8 @@ function manage(name: string): void {
   void import('../core/duckdb').then((duck) =>
     openTableManager(host, table, {
       keepNumbers: true,
+      from: 'query',
+      others: tables.filter((t) => t !== table),
       columnNames: (asked) => duck.distinctNames(asked),
       tableName: (asked) => (asked === name ? name : duck.tableIdent(asked, new Set(tables.map((t) => t.name).filter((n) => n !== name)))),
       apply: async (next) => {
@@ -557,7 +534,7 @@ function manage(name: string): void {
         void (async () => {
           await duck.dropTable(name);
           tables = tables.filter((t) => t !== table);
-          host.innerHTML = '';
+          closeTableView();
           await refresh();
           toast(`"${name}" removed.`, 'info', 4000);
         })();
