@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { serialToIso, isoToSerial, readDate } from '../../src/core/dates';
+import { serialToIso, isoToSerial, readDate, regionOrder } from '../../src/core/dates';
 import { textCell } from '../../src/core/textcell';
 import { parseWorkbook } from '../../src/core/readbook';
 import { serializeSheetTo } from '../../src/core/serialize';
@@ -81,15 +81,29 @@ describe('text files', () => {
 });
 
 describe('readDate', () => {
+  const iso = (t: string, order?: 'dmy' | 'mdy') => readDate(t, order)?.iso ?? null;
+
   it('reads dates as they are written here, day first', () => {
-    const iso = (t: string) => readDate(t)?.iso ?? null;
-    expect(['2025-04-01', '1/4/2025', '01-04-2025', '1.4.2025', '1-Apr-2025', '01 April 25'].map(iso)).toEqual(Array(6).fill('2025-04-01'));
+    expect(['2025-04-01', '2025/4/1', '1/4/2025', '01-04-2025', '1.4.2025', '1-Apr-2025', '01 April 25', '1/4/25'].map((t) => iso(t))).toEqual(Array(8).fill('2025-04-01'));
     expect(iso('01/04/2025 9:05')).toBe('2025-04-01 09:05:00');
+    expect(iso('01/04/2025 12:30 am')).toBe('2025-04-01 00:30:00');
+    expect(iso('01/04/2025 6:30:15 PM')).toBe('2025-04-01 18:30:15');
     expect(iso('2025-04-01T18:30:00')).toBe('2025-04-01 18:30:00');
-    expect(['31/02/2025', '4/15/2025', 'Apr-2025', '20250401', '1/4/25', '01/04/2025 25:00', ''].map(iso)).toEqual(Array(7).fill(null));
+    expect(['31/02/2025', '4/15/2025', 'Apr-2025', '20250401', '01/04/2025 25:00', '1/4/2025 13:00 pm', '1/4-2025', ''].map((t) => iso(t))).toEqual(Array(8).fill(null));
   });
 
-  it('knows when the order is open', () => {
-    expect(['2025-04-03', '03/04/2025', '15/04/2025', '3-Apr-2025'].map((t) => readDate(t)!.order)).toEqual(['clear', 'open', 'dayFirst', 'clear']);
+  it('follows Excel on order and on two-digit years', () => {
+    expect([iso('03/04/2025', 'mdy'), iso('15/04/2025', 'mdy'), iso('4/15/2025', 'mdy')]).toEqual(['2025-03-04', null, '2025-04-15']);
+    expect([iso('1/4/29'), iso('1/4/30')]).toEqual(['2029-04-01', '1930-04-01']);
+  });
+});
+
+describe('regionOrder', () => {
+  it('is month first only for American English on an American clock', () => {
+    expect(regionOrder('en-US', 'America/New_York')).toBe('mdy');
+    // Chrome on a PC in India usually reports en-US.
+    expect(regionOrder('en-US', 'Asia/Calcutta')).toBe('dmy');
+    expect(regionOrder('en-IN', 'Asia/Kolkata')).toBe('dmy');
+    expect(regionOrder('es-MX', 'America/Mexico_City')).toBe('dmy');
   });
 });

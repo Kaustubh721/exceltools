@@ -55,16 +55,17 @@ describe('detectColumnType', () => {
   it('recognises unambiguous dates', () => {
     expect(detectColumnType('PeriodDate', col(10, () => '2025-04-15'))).toBe('date');
     expect(detectColumnType('Posted', col(10, () => '2025-04-15T10:30'))).toBe('date');
-    expect(detectColumnType('Dt', col(10, () => '15/04/2025'))).toBe('date');
+    expect(detectColumnType('Dt', col(10, () => '15/04/2025'))).toBe('dmy');
     expect(detectColumnType('Date', ['1-Apr-2025', '02 May 25'])).toBe('date');
     // A month names no day. Calling it a date would mean inventing the 1st.
     expect(detectColumnType('Date', col(10, () => 'Apr-2025'))).toBe('text');
   });
 
-  it('refuses an ambiguous date rather than picking a reading', () => {
-    // 03/04/2025 is 3 April or 4 March depending on where the file came from.
-    // Choosing moves transactions between periods with nothing to notice.
-    expect(detectColumnType('Date', col(10, () => '03/04/2025'))).toBe('text');
+  it('reads a date that could go either way as Excel does here, and says so', () => {
+    const d = detectColumn('Date', col(10, () => '03/04/2025'));
+    expect(d.type).toBe('dmy');
+    expect(d.note).toBe('"Date" is read day first, as Excel does in your region: "03/04/2025" is 3 April 2025.');
+    expect(d.doubt).toBeUndefined();
   });
 
   it('treats a leading zero as proof of an identifier, whatever the name', () => {
@@ -98,8 +99,11 @@ describe('detectColumnType', () => {
   });
 
   it('settles the order of dates from the whole column, or says it cannot', () => {
-    expect(detectColumn('Date', ['03/04/2025', '15/04/2025'])).toEqual({ type: 'date' });
-    expect(detectColumn('Date', ['03/04/2025', '05/05/2025']).doubt).toContain('day first or month first');
+    expect(detectColumn('Date', ['03/04/2025', '15/04/2025'])).toEqual({ type: 'dmy' });
+    // Excel here would read the first as 3 April and leave the second as text.
+    expect(detectColumn('Date', ['03/04/2025', '04/15/2025'])).toEqual({ type: 'mdy', note: '"Date" is read month first, because "04/15/2025" can only be that.' });
+    expect(detectColumn('Date', ['15/04/2025', '04/15/2025', '03/04/2025']).doubt).toContain('written both ways');
+    expect(detectColumn('Date', ['2025-04-03', '03/04/2025']).type).toBe('dmy');
     expect(detectColumn('Date', ['2025-04-03', '15/04/2025']).doubt).toContain('swapped day and month');
     expect(detectColumn('Date', [...col(9, () => '2025-04-03'), 'pending']).doubt).toContain('such as "pending"');
   });

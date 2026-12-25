@@ -7,6 +7,7 @@ import { downloadBlob, sha256 } from '../core/fileio';
 import { measureFiles } from '../core/parser';
 import { formatBytes } from '../core/validation';
 import { buildEvidence, type Evidence, type Run } from '../core/evidence';
+import { findingList } from './sanity';
 import type { Delivery } from './deliver';
 
 /** Reading back costs as much memory as the first reading; past this it risks the tab. */
@@ -57,7 +58,8 @@ const num = (n: number): string => groupDigits(n);
 
 function render(ev: Evidence, out: Output, note: string, failed: boolean, reopened: boolean): HTMLElement {
   const good = ev.ok && !failed;
-  const [cls, status] = !good ? ['is-bad', 'Needs a look'] : reopened ? ['is-ok', 'All agree'] : ['is-part', 'Agree, but output not reopened'];
+  const looks = ev.findings.reduce((n, f) => n + f.items.filter((i) => i.state === 'look').length, 0);
+  const [cls, status] = !good ? ['is-bad', 'Needs a look'] : looks ? ['is-part', `The file is right, but ${looks} sanity check${looks === 1 ? ' needs' : 's need'} a look`] : reopened ? ['is-ok', 'All agree'] : ['is-part', 'Agree, but output not reopened'];
   const copy = button('Copy as text', async () => {
     try {
       await navigator.clipboard.writeText(asText(ev, out, note, status));
@@ -102,6 +104,9 @@ function render(ev: Evidence, out: Output, note: string, failed: boolean, reopen
         ]
       : []),
     ...totalsNotes(ev).map((n) => el('p', { class: 'checks-note' }, [n])),
+    ...(ev.findings.length
+      ? [el('h3', {}, ['Sanity checks']), ...ev.findings.flatMap((f) => [...(ev.findings.length > 1 ? [el('p', { class: 'sanity-name' }, [f.label])] : []), findingList(f.items)])]
+      : []),
     el('h3', {}, ['Steps']),
     el('ol', { class: 'checks-steps' }, ev.steps.map((s) => el('li', {}, [s]))),
     el('h3', {}, ['Files']),
@@ -142,6 +147,7 @@ function asText(ev: Evidence, out: Output, note: string, status: string): string
     ...(ev.totals.length ? ['', 'Control totals:'] : []),
     ...ev.totals.map((t) => `  ${t.label}: in ${num(t.input)}, ${t.fromText ? `read from text ${num(t.fromText)}, ` : ''}removed ${num(t.removed)}, out ${num(t.output)}, difference ${t.state === 'ok' ? 'none' : num(t.difference)}`),
     ...totalsNotes(ev),
+    ...(ev.findings.length ? ['', 'Sanity checks:', ...ev.findings.flatMap((f) => f.items.map((i) => `  ${f.label}: ${i.state === 'ok' ? 'agrees' : i.state === 'look' ? 'LOOK AT THIS' : 'note'}: ${i.text}`))] : []),
     '',
     'Steps:',
     ...ev.steps.map((s, i) => `  ${i + 1}. ${s}`),

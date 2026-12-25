@@ -33,6 +33,7 @@ export async function parseFile(file: File, previewRows?: number): Promise<Workb
     sheet.source = source;
     if (sheet.origin) sheet.origin.file = file;
   }
+  for (const table of res.workbook.tables) table.source = source;
   // Report titles above the columns are common; see core/header.ts.
   res.workbook.sheets = res.workbook.sheets.map((s) => withHeader(s, guessHeader(s)));
   return res.workbook;

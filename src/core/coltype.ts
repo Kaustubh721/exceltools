@@ -12,7 +12,7 @@
 // away from arithmetic, never promote it into arithmetic — the failure of
 // guessing wrong in that direction is a wrong total, which is the one outcome an
 // audit tool must not produce quietly.
-import { readDate } from './dates';
+import { isoToSerial, readDate, regionOrder, type DateOrder } from './dates';
 import { numberFromText } from './numtext';
 import type { CellValue, ColType } from './types';
 
@@ -91,6 +91,8 @@ export interface Detected {
   type: ColType;
   /** Set when the column is nearly something else, and the user should know. */
   doubt?: string;
+  /** How a date column was read, where that was a decision. Nothing is wrong. */
+  note?: string;
 }
 
 /** Share of values that must agree before the odd ones out are worth a warning. */
@@ -112,32 +114,54 @@ export function detectColumn(name: string, values: CellValue[]): Detected {
   // Booleans first: they are unambiguous and no name hint should override them.
   if (filled.every(isBoolValue)) return { type: 'boolean' };
 
-  const dates = filled.map((v) => (typeof v === 'string' ? readDate(v) : null));
-  const read = dates.filter((d) => d !== null);
+  const region = regionOrder();
+  const other: DateOrder = region === 'dmy' ? 'mdy' : 'dmy';
+  const as = (order: DateOrder) => filled.map((v) => (typeof v === 'string' ? readDate(v, order) : null));
+  let order = region;
+  let dates = as(region);
+  let read = dates.filter((d) => d !== null);
+  if (read.length && read.length < filled.length) {
+    // Excel would leave the odd ones as text and read the rest the wrong way
+    // round. When the other order fits every value, that is the column's order.
+    const swapped = as(other);
+    if (swapped.every((d) => d !== null)) [order, dates, read] = [other, swapped, swapped];
+  }
+  const say = (o: DateOrder): string => (o === 'dmy' ? 'day first' : 'month first');
+  const shown = (i: number): string => JSON.stringify(String(filled[i]).slice(0, 40));
+
   if (read.length === filled.length) {
-    const has = (o: string): boolean => read.some((d) => d!.order === o);
-    if (!has('open') && !has('dayFirst')) return { type: 'date' };
+    if (!read.some((d) => d!.ordered)) return { type: 'date' };
+    const proof = dates.findIndex((d) => d!.proves);
     // Real dates beside "15/04/2025" as text: what is left when Excel, set to
     // month first, opened a day-first file. The ones it could read, it swapped.
-    if (has('clear')) {
-      const at = dates.findIndex((d) => d!.order !== 'clear');
+    const real = filled.findIndex((v) => isoToSerial(v) !== null);
+    if (real >= 0 && proof >= 0) {
       return {
         type: 'text',
-        doubt: `"${name}" has dates stored in two ways, such as "${filled[dates.findIndex((d) => d!.order === 'clear')]}" and "${filled[at]}". This often means Excel swapped day and month in some of them. It stays as text. Check it against the source before you choose Date.`,
+        doubt: `"${name}" has dates stored in two ways, such as ${shown(real)} and ${shown(proof)}. This often means Excel swapped day and month in some of them. It stays as text. Check it against the source before you choose Date.`,
       };
     }
-    // One 15/04/2025 settles how the whole column is written.
-    if (has('dayFirst')) return { type: 'date' };
+    if (proof >= 0 && order === region) return { type: order };
+    const open = proof >= 0 ? proof : dates.findIndex((d) => d!.ordered);
     return {
-      type: 'text',
-      doubt: `"${name}" has dates such as "${filled[0]}" that could be day first or month first, so it stays as text. If they are day first, choose Date for this column.`,
+      type: order,
+      note: proof >= 0
+        ? `"${name}" is read ${say(order)}, because ${shown(open)} can only be that.`
+        : `"${name}" is read ${say(order)}, as Excel does in your region: ${shown(open)} is ${longDate(dates[open]!.iso)}.`,
     };
   }
-  const oddOne = (ok: (i: number) => boolean): string => JSON.stringify(String(filled[filled.findIndex((_, i) => !ok(i))]).slice(0, 40));
+  const back = as(order === 'dmy' ? 'mdy' : 'dmy');
+  if (dates.every((d, i) => d || back[i])) {
+    return {
+      type: 'text',
+      doubt: `"${name}" has dates written both ways: ${shown(dates.findIndex((d) => d?.proves))} is ${say(order)} and ${shown(dates.findIndex((d) => !d))} is not. It stays as text, because the rest could be either. Check it against the source.`,
+    };
+  }
+  const oddOne = (ok: (i: number) => boolean): string => shown(filled.findIndex((_, i) => !ok(i)));
   if (read.length >= filled.length * MOSTLY) {
     return {
       type: 'text',
-      doubt: `"${name}" is mostly dates, but ${count(filled.length - read.length)} not, such as ${oddOne((i) => dates[i] !== null)}. It stays as text. If you choose Date, those become blank.`,
+      doubt: `"${name}" is mostly dates, but ${count(filled.length - read.length)} not, such as ${oddOne((i) => dates[i] !== null)}. It stays as text. Replace those in a cleaning step, or choose Date to make them blank.`,
     };
   }
 
@@ -151,14 +175,18 @@ export function detectColumn(name: string, values: CellValue[]): Detected {
   const numeric = filled.map((v) => readNumber(v) !== null);
   const good = numeric.filter(Boolean).length;
   if (good === filled.length) return { type: 'number' };
-  if (good >= filled.length * MOSTLY) {
+  // A column called Amount should be figures, so half is enough to speak up.
+  if (good >= filled.length * (hint === 'amount' ? 0.5 : MOSTLY)) {
     return {
       type: 'text',
-      doubt: `"${name}" is mostly figures, but ${count(filled.length - good)} not, such as ${oddOne((i) => numeric[i])}. It stays as text, so it cannot be added up yet. If you choose Number, those become blank.`,
+      doubt: `"${name}" is mostly figures, but ${count(filled.length - good)} not, such as ${oddOne((i) => numeric[i])}. It stays as text, so it cannot be added up yet. Replace those in a cleaning step, or choose Number to make them blank.`,
     };
   }
   return { type: 'text' };
 }
+
+const longDate = (iso: string): string =>
+  new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 const count = (n: number): string => (n === 1 ? '1 value is' : `${n.toLocaleString()} values are`);
 

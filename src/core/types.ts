@@ -18,7 +18,7 @@ export interface SheetData {
   /** Filled rows above the header (a report's title lines), set aside. */
   titleRows?: number;
   /** What each column holds, once that has been decided (see source.ts). */
-  types?: ColType[];
+  types?: ColumnKind[];
   /** The file these rows were read from, for the checks panel. */
   source?: SourceFile;
 }
@@ -61,6 +61,7 @@ export interface TableDef {
   ref: string; // A1 range, e.g. "C4:F120"
   columns: string[]; // declared table column names
   grid: CellValue[][]; // sliced values: header row + data rows
+  source?: SourceFile;
 }
 
 /** A workbook = one or more sheets, any native tables, plus source provenance. */
@@ -73,7 +74,8 @@ export interface Workbook {
 
 // ---- Table import setup (user-controlled column/type spec) ----------------
 
-export type ColType = 'auto' | 'text' | 'number' | 'date' | 'boolean';
+/** `dmy` and `mdy` are dates whose order is fixed; `date` follows the region. */
+export type ColType = 'auto' | 'text' | 'number' | 'date' | 'dmy' | 'mdy' | 'boolean';
 
 export interface SourceColumn {
   source: string; // original column name (identity within the table)

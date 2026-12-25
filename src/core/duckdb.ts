@@ -92,8 +92,19 @@ export function sqlType(values: CellValue[]): 'BIGINT' | 'DOUBLE' | 'BOOLEAN' | 
 export async function insertTable(tableName: string, sheet: SheetData): Promise<void> {
   await load(tableName, sheet, sheet.headers.map((_, i) => {
     const values = sheet.rows.map((r) => r[i] ?? null);
-    return sheet.types?.[i] === 'date' ? sqlType(values) : columnDuckType(values);
+    const type = sheet.types?.[i];
+    if (type === 'text') return 'VARCHAR'; // "00123" is a code however it looks
+    return type ? sqlType(values) : columnDuckType(values);
   }));
+}
+
+export async function dropTable(tableName: string): Promise<void> {
+  const conn = await (await getDB()).connect();
+  try {
+    await conn.query(`DROP TABLE IF EXISTS "${esc(tableName)}"`);
+  } finally {
+    await conn.close();
+  }
 }
 
 async function load(tableName: string, sheet: SheetData, types: string[]): Promise<void> {

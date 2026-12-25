@@ -176,7 +176,9 @@ Three things, all local, all clearable:
 1. **A cache of the application's own files** (so it works offline). Application code
    only — never a user's spreadsheet.
 2. **A draft of the Python notebook's own contents** — the code and notes the user
-   typed, plus small result fragments (charts excluded, tables cut to 50 rows). This
+   typed, plus small result fragments (charts excluded, tables cut to 50 rows), and
+   the cleaning steps set on each table: column names and any value typed into a
+   step, such as a vendor name. This
    exists so that a crashed tab does not destroy an hour of work.
 3. **Recipes the user chose to save** — a name, the settings and the column names.
    No rows. If the recipe splits by *Custom grouping*, it also holds the values that

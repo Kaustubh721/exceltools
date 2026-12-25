@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Eleven tools
-> live, plus native Excel Table import. 285 unit + 81 E2E tests in CI.
+> live, plus native Excel Table import. 303 unit + 85 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -73,6 +73,21 @@ added to your files.
    code otherwise trips over. It is a **separate button, not a default**,
    because it puts real cell values on the clipboard. Both buttons appear in
    Query and in the Python notebook.
+
+### Cleaning base tables and checking results (Query and the notebook)
+
+- **Manage** a table to add cleaning steps: take out extra spaces, remove blank or
+  repeated rows, remove or keep rows by a rule, replace a value, fill blanks from the
+  row above, change to capitals. They run in order on a copy. Each step shows what it
+  did, including the amounts on any rows it removed.
+- **Sanity checks** sit under every table result. They compare its totals with the
+  base tables and point out a total that grew (a join repeated rows), rows that
+  matched nothing, and a `LIMIT` that cut the answer short. Add your own: *this
+  column should equal that table's total*, or a figure from the trial balance.
+- In Query, **Save as table** keeps a result for the next query. It is made again when
+  a table it reads is changed.
+- Cleaning steps and your own checks are saved in the `.ipynb` file. The steps are
+  put back when you add a file with the same columns.
 
 ### Python notebook, for people who don't write Python
 
@@ -142,10 +157,11 @@ accountant can actually use it.
   however numeric they look, a `Month` of 1–12 is a period rather than a
   quantity, and money stays money. A name can only ever move a column *out* of
   arithmetic — the wrong guess in the other direction is a silently wrong total.
-  Dates arrive as real dates and blanks as missing values. One `15/04/2025`
-  settles that a column is day first; if every date could be read either way, as
-  `03/04/2025` can, the column stays text until you choose Date. `Yes` and `No`
-  stay as written.
+  Dates arrive as real dates and blanks as missing values. Text such as
+  `03/04/2025` is read in your region's order, as Excel does: day first in India.
+  Unlike Excel, one `04/15/2025` settles the whole column, so it is never half dates
+  and half text. The panel says which way a column was read, and *Date, day first*
+  or *Date, month first* changes it. `Yes` and `No` stay as written.
 - **Nothing goes blank in silence.** Every value is looked at before a type is
   chosen. If a column of figures has an `N/A` in it, the *Your data* panel says so
   and gives the value, and you decide.
@@ -205,9 +221,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **285 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **303 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **81 E2E tests**
+  error translation, draft storage and syntax highlighting — and **85 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -232,8 +248,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 285 unit tests (Vitest)
-npm run test:e2e   # 81 E2E tests (Playwright, against the production build)
+npm run test       # 303 unit tests (Vitest)
+npm run test:e2e   # 85 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```

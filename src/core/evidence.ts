@@ -7,6 +7,7 @@
 import { columnLabels } from './transform';
 import { hintFromName } from './coltype';
 import { numberFromText } from './numtext';
+import type { Finding } from './sanity';
 import type { SheetData, SourceFile, CellValue } from './types';
 
 /** Where one sheet's data sits in an output file, and what its columns are. */
@@ -127,6 +128,8 @@ export interface Run {
   totals?: boolean;
   /** The files behind the inputs, where the inputs are not themselves files. */
   sources?: SheetData[];
+  /** What the sanity checks said about each result handed over. */
+  findings?: { label: string; items: Finding[] }[];
   steps: string[];
 }
 
@@ -151,6 +154,7 @@ export interface Evidence {
   totals: TotalLine[];
   /** Every column compared, including the ones not worth listing. */
   columnsChecked: number;
+  findings: { label: string; items: Finding[] }[];
   steps: string[];
 }
 
@@ -217,6 +221,7 @@ export function buildEvidence(run: Run, written: Measure | null): Evidence {
     tallies,
     totals: lines,
     columnsChecked,
+    findings: (run.findings ?? []).filter((f) => f.items.length),
     steps: run.steps,
   };
 }

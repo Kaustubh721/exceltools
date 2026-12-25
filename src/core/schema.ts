@@ -8,7 +8,7 @@ const SAMPLE_ROWS = 200;
 /** A column's kind: as decided when the table was loaded, else from a sample. */
 export function inferColumnKind(sheet: SheetData, index: number): ColumnKind {
   const decided = sheet.types?.[index];
-  if (decided && decided !== 'auto') return decided;
+  if (decided) return decided;
   const vals = sheet.rows.slice(0, SAMPLE_ROWS).map((r) => r[index]).filter((v) => v !== null && v !== undefined && v !== '');
   if (!vals.length) return 'text';
   if (vals.every((v) => typeof v === 'number')) return 'number';

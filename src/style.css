@@ -650,7 +650,7 @@ html, body { overflow: hidden; }
 .source-card-head .field-label { margin-right: -4px; }
 .source-card-head .field-input { min-width: 180px; }
 .col-editor { display: flex; flex-direction: column; gap: 4px; }
-.col-row { display: grid; grid-template-columns: minmax(140px, 1.4fr) 1fr 130px; gap: 12px; align-items: center; }
+.col-row { display: grid; grid-template-columns: minmax(140px, 1.4fr) 1fr 175px; gap: 12px; align-items: center; }
 .col-row-head { color: var(--rgy-ink-faint); font: 600 11.5px var(--rgy-font-body); letter-spacing: .5px; text-transform: uppercase; padding: 2px 0 4px; border-bottom: 1px solid var(--rgy-rule-soft); }
 .col-row .col-src { font-weight: 500; }
 .col-row .field-input, .col-row .field-select { min-width: 0; min-height: 34px; padding: 6px 10px; }
@@ -669,7 +669,7 @@ html, body { overflow: hidden; }
 
 .table-manager { border-left-color: var(--rgy-green); }
 .table-manager .grid-viewport { height: auto; max-height: 190px; }
-.table-manager .col-row { grid-template-columns: minmax(120px, 1.1fr) minmax(120px, 1.2fr) 130px 150px; }
+.table-manager .col-row { grid-template-columns: minmax(120px, 1.1fr) minmax(120px, 1.2fr) 175px 150px; }
 .table-manager .col-row-head { color: var(--rgy-ink-faint); }
 .table-manager .config-bar .nb-del { margin-left: auto; }
 .schema-manage { min-height: 22px; padding: 0 8px; font-size: 12px; }
@@ -779,3 +779,37 @@ html, body { overflow: hidden; }
 .schema-notes p { margin: 0 0 8px; }
 #nbchecks:not(:empty) { margin-bottom: 18px; }
 #nbchecks .checks { margin-bottom: 8px; }
+
+/* ---- Cleaning steps on a base table ---- */
+.prep-steps { display: grid; gap: 10px; margin: 10px 0; }
+.prep-step { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 4px 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--rgy-rule-soft); border-radius: var(--rgy-radius-sm); }
+.prep-num { padding-top: 8px; color: var(--rgy-ink-faint); font-variant-numeric: tabular-nums; }
+.prep-parts { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.prep-parts .field-select, .prep-parts .field-input { width: auto; min-width: 0; min-height: 34px; padding: 6px 10px; }
+.prep-parts > .field { flex: 1 1 100%; }
+.prep-step .btn-ghost, .prep-add { min-height: 34px; padding: 6px 12px; }
+.prep-effect { grid-column: 2 / -1; margin: 0; font-size: 14px; color: var(--rgy-green); }
+.prep-effect.is-idle { color: var(--rgy-ink-faint); }
+.table-manager .file-list-head { margin-top: 16px; }
+.schema-done, .schema-info { margin: 6px 0 10px; padding: 0 13px; font-size: 14px; color: var(--rgy-ink-soft); }
+.schema-done p { margin: 0 0 4px; }
+.schema-done ol { margin: 0; padding-left: 18px; }
+
+/* ---- Sanity checks under a result ---- */
+.sanity { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--rgy-rule-soft); border-radius: var(--rgy-radius-sm); font-size: 14.5px; }
+.sanity > summary { cursor: pointer; color: var(--rgy-ink-soft); }
+.sanity-title { font-weight: 600; color: var(--rgy-ink); margin-right: 6px; }
+.sanity.needs-look { border-left: 3px solid var(--rgy-amber); }
+.sanity.needs-look > summary { color: var(--rgy-amber); }
+.sanity-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; max-width: 90ch; }
+.sanity-list strong { font-weight: 600; margin-right: 4px; }
+.sanity-list .is-ok strong { color: var(--rgy-green); }
+.sanity-list .is-look strong { color: var(--rgy-amber); }
+.sanity-list .is-info strong { color: var(--rgy-ink-faint); }
+.sanity-name { margin: 8px 0 0; font-weight: 600; }
+.sanity-add, .sanity-own { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 4px; }
+.sanity-add .field-select, .sanity-add .field-input { width: auto; min-height: 34px; padding: 6px 10px; }
+.sanity .btn-ghost { min-height: 32px; padding: 5px 12px; }
+.sanity-chip { display: inline-flex; align-items: center; gap: 8px; padding: 2px 2px 2px 10px; border: 1px solid var(--rgy-rule); border-radius: var(--rgy-radius-sm); }
+.save-table { display: flex; gap: 8px; margin-left: auto; align-items: center; }
+.save-table .field-input { width: 200px; }

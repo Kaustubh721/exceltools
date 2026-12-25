@@ -6,6 +6,7 @@
 // every edit and offers it back on the next visit. Sources always survive;
 // outputs are trimmed (and charts dropped) to stay inside the storage quota.
 // Nothing leaves the device — localStorage is per-origin and never uploaded.
+import { readSetups, type TableSetup } from './prepare';
 import type { NotebookCell } from './notebook';
 
 const KEY = 'exceltools.notebook.draft.v1';
@@ -18,6 +19,8 @@ export interface NotebookDraft {
   cells: NotebookCell[];
   /** Names of the tables that were registered, to explain what must be re-added. */
   tables: string[];
+  /** How each table was cleaned and typed, to do it again on the same file. */
+  setups?: TableSetup[];
   /** What the user called this piece of work, if anything. */
   title?: string;
   savedAt: number;
@@ -30,6 +33,7 @@ function trim(cells: NotebookCell[], level: number): NotebookCell[] {
     if (level >= 3) return out; // sources only
     if (c.execCount !== undefined) out.execCount = c.execCount;
     if (c.stale) out.stale = c.stale;
+    if (c.controls?.length) out.controls = c.controls;
     if (c.error) out.error = c.error;
     if (c.stdout) out.stdout = c.stdout.slice(0, MAX_STDOUT);
     if (level >= 2 || !c.outputs) return out;
@@ -66,7 +70,7 @@ export function setDraftEnabled(on: boolean): void {
 }
 
 /** Persist the notebook locally. Silently gives up if storage is unavailable. */
-export function saveDraft(cells: NotebookCell[], tables: string[], title = ''): void {
+export function saveDraft(cells: NotebookCell[], tables: string[], title = '', setups: TableSetup[] = []): void {
   if (!isDraftEnabled()) return;
   // An empty notebook writes nothing and — importantly — deletes nothing. A
   // freshly mounted tool is empty by definition, so clearing here would let a
@@ -75,7 +79,7 @@ export function saveDraft(cells: NotebookCell[], tables: string[], title = ''): 
   if (cells.every((c) => !c.source.trim())) return;
   for (let level = 1; level <= 3; level++) {
     try {
-      const draft: NotebookDraft = { cells: trim(cells, level), tables, title, savedAt: Date.now() };
+      const draft: NotebookDraft = { cells: trim(cells, level), tables, setups, title, savedAt: Date.now() };
       localStorage.setItem(KEY, JSON.stringify(draft));
       return;
     } catch {
@@ -92,7 +96,7 @@ export function loadDraft(): NotebookDraft | null {
     const draft = JSON.parse(raw) as NotebookDraft;
     if (!Array.isArray(draft.cells) || !draft.cells.length) return null;
     if (draft.cells.every((c) => !c.source?.trim())) return null;
-    return { cells: draft.cells, tables: draft.tables ?? [], title: draft.title ?? '', savedAt: draft.savedAt ?? 0 };
+    return { cells: draft.cells, tables: draft.tables ?? [], setups: readSetups(draft.setups), title: draft.title ?? '', savedAt: draft.savedAt ?? 0 };
   } catch {
     return null;
   }

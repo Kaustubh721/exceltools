@@ -303,6 +303,23 @@ that is counted and reported.
 pdf.js is loaded from its `legacy` build. The normal build calls functions that
 Chrome 131 does not have, and PDF tables found nothing there.
 
+## Decision 19 — base tables are cleaned in recorded steps, and results tie back to them
+
+Query and the notebook share one layer (`src/core/prepare.ts`). A table is the rows
+from the file, a list of steps, and the types. The steps always run again from the
+file's rows, so one can be changed later and its effect stated. Cleaning in SQL or
+code still works, but leaves no count of what it removed.
+
+`src/core/sanity.ts` compares a result with the tables it names. Columns are matched
+by name, or by an equal total when no name matches. A higher total is flagged. A
+lower one is only stated, because a filter is a normal reason for it. The checks do
+not follow the logic of the code. They can miss an error that leaves the total right.
+
+**Dates written as text** follow the region's order, as in Excel. A browser cannot see
+the Windows region setting, and Chrome often reports American English on PCs in
+India. So month first needs both American English and an American time zone. If only
+the other order fits every value in a column, that order is used.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

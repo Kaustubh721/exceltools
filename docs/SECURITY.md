@@ -67,7 +67,8 @@ with the relaxation. Accepted deliberately, with these boundaries:
   the duration of a task, in every tool.
 - **Two things are kept, by design. First, the Python notebook draft.** So that a crashed
   tab or a closed window doesn't destroy an hour of work, the notebook keeps a
-  copy of *itself* — cell code, notes, and printed/tabular results — under the
+  copy of *itself* — cell code, notes, printed/tabular results, and how each table
+  was cleaned (column names, and any value typed into a step) — under the
   `localStorage` key `exceltools.notebook.draft.v1` (`src/core/nbstore.ts`).
   Charts are excluded and tables are truncated to 50 rows, so it holds a
   fragment of results rather than a dataset; it is overwritten as you type and

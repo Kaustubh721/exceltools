@@ -4,6 +4,8 @@
 // lossless ExcelTools JSON mime we read back, charts as image/png. Loading
 // accepts any nbformat-4 notebook and keeps whatever outputs it can read, so a
 // notebook written by real Jupyter still shows its charts and results here.
+import { readSetups, type TableSetup } from './prepare';
+import type { Control } from './sanity';
 import type { CellValue } from './types';
 
 export type NotebookCellKind = 'code' | 'markdown';
@@ -38,6 +40,8 @@ export interface NotebookCell {
   outputsHidden?: boolean;
   /** What changed after the last run, so the results shown no longer follow. */
   stale?: 'code' | 'data';
+  /** Sanity checks the user added to this step's results. */
+  controls?: Control[];
   /** Wall-clock time of the last run, in ms. Ours; Jupyter ignores it. */
   elapsedMs?: number;
 }
@@ -148,7 +152,7 @@ function outputFromIpynb(o: IpynbOutput): NotebookOutput | null {
 }
 
 /** Serialize cells — sources, outputs and errors — to an nbformat-4 string. */
-export function toIpynb(cells: NotebookCell[], title?: string): string {
+export function toIpynb(cells: NotebookCell[], title?: string, tables: TableSetup[] = []): string {
   const nb = {
     nbformat: 4,
     nbformat_minor: 5,
@@ -160,6 +164,9 @@ export function toIpynb(cells: NotebookCell[], title?: string): string {
       // Jupyter carries unknown metadata through untouched.
       exceltools: {
         ...(title?.trim() ? { title: title.trim() } : {}),
+        // How each table was cleaned. Without it the code would run on
+        // uncleaned rows next time and give another answer.
+        ...(tables.length && { tables }),
         producedBy: producedBy(),
         savedAt: new Date().toISOString(),
       },
@@ -170,8 +177,8 @@ export function toIpynb(cells: NotebookCell[], title?: string): string {
       const metadata: Record<string, unknown> = {};
       if (c.sourceHidden) metadata.jupyter = { source_hidden: true };
       if (c.outputsHidden) metadata.collapsed = true;
-      if (c.elapsedMs !== undefined || c.stale) {
-        metadata.exceltools = { ...(c.elapsedMs !== undefined && { elapsedMs: Math.round(c.elapsedMs) }), ...(c.stale && { stale: c.stale }) };
+      if (c.elapsedMs !== undefined || c.stale || c.controls?.length) {
+        metadata.exceltools = { ...(c.elapsedMs !== undefined && { elapsedMs: Math.round(c.elapsedMs) }), ...(c.stale && { stale: c.stale }), ...(c.controls?.length && { controls: c.controls }) };
       }
       if (c.kind === 'markdown') return { cell_type: 'markdown', metadata, source: asLines(c.source) };
       const outputs: IpynbOutput[] = [];
@@ -208,6 +215,23 @@ export function titleFromIpynb(json: string): string {
   }
 }
 
+/** How the tables were set up when this notebook was saved. */
+export function setupsFromIpynb(json: string): TableSetup[] {
+  try {
+    return readSetups((JSON.parse(json) as { metadata?: { exceltools?: { tables?: unknown } } }).metadata?.exceltools?.tables);
+  } catch {
+    return [];
+  }
+}
+
+function readControls(v: unknown): Control[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((k): k is Control => {
+    const a = k?.against;
+    return typeof k?.column === 'string' && (Number.isFinite(a?.figure) || (typeof a?.table === 'string' && typeof a?.column === 'string')) && (k.out === undefined || Number.isInteger(k.out));
+  });
+}
+
 /** Parse an .ipynb file into cells, keeping any outputs it can render. */
 export function fromIpynb(json: string): NotebookCell[] {
   const nb = JSON.parse(json) as { nbformat?: number; cells?: IpynbCell[] };
@@ -219,12 +243,14 @@ export function fromIpynb(json: string): NotebookCell[] {
       const meta = (c.metadata ?? {}) as {
         collapsed?: boolean;
         jupyter?: { source_hidden?: boolean };
-        exceltools?: { elapsedMs?: number; stale?: unknown };
+        exceltools?: { elapsedMs?: number; stale?: unknown; controls?: unknown };
       };
       if (meta.jupyter?.source_hidden) cell.sourceHidden = true;
       if (meta.collapsed) cell.outputsHidden = true;
       if (typeof meta.exceltools?.elapsedMs === 'number') cell.elapsedMs = meta.exceltools.elapsedMs;
       if (meta.exceltools?.stale === 'code' || meta.exceltools?.stale === 'data') cell.stale = meta.exceltools.stale;
+      const controls = readControls(meta.exceltools?.controls);
+      if (controls.length) cell.controls = controls;
       if (cell.kind === 'markdown') return cell;
       if (typeof c.execution_count === 'number') cell.execCount = c.execution_count;
       const stdout: string[] = [];

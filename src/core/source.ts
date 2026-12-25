@@ -1,9 +1,10 @@
 // Resolve a native table (its sliced grid) + a user SourceSpec into a normal
 // SheetData: column selection, renaming, and type coercion (or skip). Pure and
 // testable — no SheetJS, no DOM.
-import { detectColumn, detectColumnType, readNumber, sanitizeColumnNames } from './coltype';
-import { readDate } from './dates';
-import type { TableDef, SourceSpec, SourceColumn, ColType, SheetData, CellValue } from './types';
+import { detectColumnType, readNumber, sanitizeColumnNames } from './coltype';
+import { readDate, regionOrder } from './dates';
+import type { DateOrder } from './dates';
+import type { TableDef, SourceSpec, SourceColumn, ColType, ColumnKind, SheetData, CellValue } from './types';
 
 const BOOL_TRUE = new Set(['true', 'yes', 'y', '1']);
 const BOOL_FALSE = new Set(['false', 'no', 'n', '0']);
@@ -49,7 +50,7 @@ export function pickColumns(def: TableDef, spec: SourceSpec): SheetData {
     .filter((c) => c.spec.include);
 
   const rows = body.map((r) => cols.map((c) => r[c.gi] ?? null));
-  return { name: spec.name, headers: cols.map((c) => c.spec.name), rows, totalRows: rows.length };
+  return { name: spec.name, headers: cols.map((c) => c.spec.name), rows, totalRows: rows.length, ...(def.source && { source: def.source }) };
 }
 
 /** The types a spec asks for, one per included column. */
@@ -73,23 +74,25 @@ export function applyTypes(raw: SheetData, asked: ColType[]): { sheet: SheetData
     const t = asked[i] ?? 'auto';
     return t === 'auto' ? detectColumnType(h, raw.rows.map((r) => r[i] ?? null)) : t;
   });
+  const sheetTypes = types.map((t): ColumnKind => (t === 'dmy' || t === 'mdy' ? 'date' : t === 'auto' ? 'text' : t));
+  const region = regionOrder();
   const lost = types.map(() => ({ n: 0, example: '' }));
   const rows = raw.rows.map((r) =>
     types.map((t, i) => {
       const v = r[i] ?? null;
       if (v === null || (typeof v === 'string' && v.trim() === '')) return null;
-      const out = coerceCell(v, t);
+      const out = coerceCell(v, t, region);
       if (out === null && !lost[i].n++) lost[i].example = String(v).slice(0, 40);
       return out;
     }),
   );
   const losses = lost.flatMap(({ n, example }, i) =>
-    n ? [`"${raw.headers[i]}": ${n.toLocaleString()} value${n === 1 ? '' : 's'} could not be read as a ${types[i]} and became blank, such as ${JSON.stringify(example)}.`] : [],
+    n ? [`"${raw.headers[i]}": ${n.toLocaleString()} value${n === 1 ? '' : 's'} could not be read as a ${sheetTypes[i]} and became blank, such as ${JSON.stringify(example)}.`] : [],
   );
-  return { sheet: { ...raw, rows, types }, losses };
+  return { sheet: { ...raw, rows, types: sheetTypes }, losses };
 }
 
-function coerceCell(v: string | number | boolean, type: ColType): CellValue {
+function coerceCell(v: string | number | boolean, type: ColType, region: DateOrder): CellValue {
   switch (type) {
     case 'number':
       return readNumber(v);
@@ -99,7 +102,9 @@ function coerceCell(v: string | number | boolean, type: ColType): CellValue {
       return BOOL_TRUE.has(s) ? true : BOOL_FALSE.has(s) ? false : null;
     }
     case 'date':
-      return readDate(String(v))?.iso ?? null;
+    case 'dmy':
+    case 'mdy':
+      return readDate(String(v), type === 'date' ? region : type)?.iso ?? null;
     default:
       return String(v);
   }
@@ -117,16 +122,3 @@ function colLetter(i: number): string {
 }
 
 export type { SourceColumn };
-
-/**
- * The same cleaning and type detection for a plain sheet, which reaches the
- * notebook without a TableDef and so never passed through buildDefaultSpec.
- * A sheet dropped straight in got raw headers and raw values; a native Excel
- * Table got cleaned ones. Same file, two answers, depending on how it was saved.
- */
-export function prepareSheet(raw: SheetData): { raw: SheetData; sheet: SheetData; types: ColType[]; doubts: string[] } {
-  const named = { ...raw, headers: sanitizeColumnNames(raw.headers.map(String)) };
-  const found = named.headers.map((h, i) => detectColumn(h, named.rows.map((r) => r[i] ?? null)));
-  const types = found.map((f) => f.type);
-  return { raw: named, sheet: applyTypes(named, types).sheet, types, doubts: found.flatMap((f) => f.doubt ?? []) };
-}

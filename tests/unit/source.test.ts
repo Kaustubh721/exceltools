@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { applyTypes, buildDefaultSpec, resolveSource, prepareSheet } from '../../src/core/source';
+import { applyTypes, buildDefaultSpec, resolveSource } from '../../src/core/source';
+import { sanitizeColumnNames } from '../../src/core/coltype';
+import { buildBase } from '../../src/core/prepare';
 import type { TableDef, SourceSpec } from '../../src/core/types';
 
 const def: TableDef = {
@@ -73,7 +75,7 @@ describe('resolveSource', () => {
   });
 });
 
-describe('prepareSheet', () => {
+describe('buildBase', () => {
   const sheet = {
     name: 'Returns',
     headers: ['Invoice No', 'Amount (INR)', 'Month', 'Entity\nName'],
@@ -85,16 +87,16 @@ describe('prepareSheet', () => {
   };
 
   it('cleans the headers a plain sheet arrives with', () => {
-    expect(prepareSheet(sheet).sheet.headers).toEqual(['Invoice No', 'Amount INR', 'Month', 'Entity Name']);
+    expect(buildBase('returns', { ...sheet, headers: sanitizeColumnNames(sheet.headers) }).sheet.headers).toEqual(['Invoice No', 'Amount INR', 'Month', 'Entity Name']);
   });
 
   it('gives a plain sheet the same types a native table would get', () => {
     // Same data, saved two ways, must not produce two different answers.
-    expect(prepareSheet(sheet).types).toEqual(['text', 'number', 'text', 'text']);
+    expect(buildBase('returns', { ...sheet, headers: sanitizeColumnNames(sheet.headers) }).types).toEqual(['text', 'number', 'text', 'text']);
   });
 
   it('leaves a reference and a month as text, and coerces only the money', () => {
-    const out = prepareSheet(sheet).sheet;
+    const out = buildBase('returns', { ...sheet, headers: sanitizeColumnNames(sheet.headers) }).sheet;
     expect(out.rows[0]).toEqual(['2001', 1000, '4', 'Acme']);
   });
 });
