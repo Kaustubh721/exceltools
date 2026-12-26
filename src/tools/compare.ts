@@ -1,13 +1,15 @@
-// Compare: diff two spreadsheets on a key column each. Shows rows only in A,
+// Compare: diff two spreadsheets on one or more key columns. Shows rows only in A,
 // only in B, changed (same key, different values, with the changed fields), and
 // unchanged. The full diff can be downloaded as a report.
 import { createDropzone } from '../ui/dropzone';
 import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
 import { el, button, selectField } from '../ui/controls';
-import { parseFile, serializeSheet } from '../core/parser';
-import { downloadBlob } from '../core/fileio';
-import { diffSheets, type DiffResult } from '../core/transform';
+import { headerField } from '../ui/headerpick';
+import { buildSheet } from '../ui/deliver';
+import { handOver } from '../ui/checks';
+import { parseFile } from '../core/parser';
+import { columnLabels, diffSheets, type DiffOptions, type DiffResult } from '../core/transform';
 import type { Workbook, SheetData, ExportFormat } from '../core/types';
 
 const PREVIEW_ROWS = 3000;
@@ -15,6 +17,7 @@ const PREVIEW_ROWS = 3000;
 interface Side {
   fileName: string;
   wb: Workbook;
+  idx: number; // sheet chosen
 }
 
 let A: Side | null = null;
@@ -48,7 +51,7 @@ function mountSlot(root: HTMLElement, side: 'A' | 'B'): void {
         const file = files[0];
         try {
           const wb = await parseFile(file);
-          const loaded = { fileName: file.name, wb };
+          const loaded = { fileName: file.name, wb, idx: 0 };
           if (side === 'A') A = loaded;
           else B = loaded;
           renderLoaded(root, side, file.name);
@@ -75,47 +78,105 @@ function renderLoaded(root: HTMLElement, side: 'A' | 'B', fileName: string): voi
 function renderConfig(root: HTMLElement): void {
   const host = root.querySelector<HTMLElement>('#config')!;
   host.innerHTML = '';
+  root.querySelector<HTMLElement>('#result')!.innerHTML = '';
   if (!A || !B) return;
+  const sides = { A, B };
+  const sheetOf = (s: 'A' | 'B'): SheetData => sides[s].wb.sheets[sides[s].idx];
 
-  const sheetOptsA = A.wb.sheets.map((s, i) => ({ value: String(i), label: s.name }));
-  const sheetOptsB = B.wb.sheets.map((s, i) => ({ value: String(i), label: s.name }));
-  const { wrap: sA, select: selSheetA } = selectField('Sheet A', sheetOptsA, '0');
-  const { wrap: sB, select: selSheetB } = selectField('Sheet B', sheetOptsB, '0');
-
-  const keyHostA = el('span');
-  const keyHostB = el('span');
-  let selKeyA: HTMLSelectElement;
-  let selKeyB: HTMLSelectElement;
-
-  const rebuildKeys = () => {
-    const shA = A!.wb.sheets[Number(selSheetA.value)];
-    const shB = B!.wb.sheets[Number(selSheetB.value)];
-    // Default the two key dropdowns to a shared header name if one exists.
-    const shared = shA.headers.find((h) => shB.headers.includes(h));
-    const kA = selectField('Key in A', shA.headers.map((h, i) => ({ value: String(i), label: h })), String(shared ? shA.headers.indexOf(shared) : 0));
-    const kB = selectField('Key in B', shB.headers.map((h, i) => ({ value: String(i), label: h })), String(shared ? shB.headers.indexOf(shared) : 0));
-    keyHostA.innerHTML = '';
-    keyHostB.innerHTML = '';
-    keyHostA.append(kA.wrap);
-    keyHostB.append(kB.wrap);
-    selKeyA = kA.select;
-    selKeyB = kB.select;
-  };
-  selSheetA.addEventListener('change', rebuildKeys);
-  selSheetB.addEventListener('change', rebuildKeys);
-  rebuildKeys();
-
-  const run = button('Compare', () => {
-    const shA = A!.wb.sheets[Number(selSheetA.value)];
-    const shB = B!.wb.sheets[Number(selSheetB.value)];
-    const result = diffSheets(shA, shB, Number(selKeyA.value), Number(selKeyB.value));
-    renderResult(root, result);
+  const pickers = (['A', 'B'] as const).flatMap((s) => {
+    const side = sides[s];
+    const { wrap, select } = selectField(`Sheet ${s}`, side.wb.sheets.map((sh, i) => ({ value: String(i), label: sh.name })), String(side.idx));
+    select.addEventListener('change', () => {
+      side.idx = Number(select.value);
+      renderConfig(root);
+    });
+    const head = headerField(sheetOf(s), (sh) => {
+      side.wb.sheets[side.idx] = sh;
+      renderConfig(root);
+    }, `Header row ${s}`);
+    return [wrap, head];
   });
 
-  host.append(el('div', { class: 'config-bar' }, [sA, keyHostA, sB, keyHostB, run]));
+  // Rows are matched on one or more pairs of columns, whatever each file calls them.
+  const labels = { A: columnLabels(sheetOf('A').headers), B: columnLabels(sheetOf('B').headers) };
+  const keys: { a: number; b: number }[] = [];
+  const addKey = () => {
+    const free = labels.A.findIndex((h, i) => labels.B.includes(h) && !keys.some((k) => k.a === i));
+    keys.push(free === -1 ? { a: 0, b: 0 } : { a: free, b: labels.B.indexOf(labels.A[free]) });
+  };
+  addKey();
+  const keyHost = el('div', { class: 'key-pairs' });
+  const renderKeys = () => {
+    keyHost.innerHTML = '';
+    keys.forEach((k, n) => {
+      const pick = (side: 'a' | 'b', names: string[]) => {
+        const S = side.toUpperCase();
+        const { wrap, select } = selectField(n ? `and in ${S}` : `Key in ${S}`, names.map((h, i) => ({ value: String(i), label: h })), String(k[side]));
+        select.addEventListener('change', () => (k[side] = Number(select.value)));
+        return wrap;
+      };
+      const drop = button('✕', () => {
+        keys.splice(n, 1);
+        renderKeys();
+      }, 'btn-x');
+      drop.setAttribute('aria-label', 'Remove this key column');
+      keyHost.append(el('div', { class: 'key-pair' }, [pick('a', labels.A), pick('b', labels.B), ...(keys.length > 1 ? [drop] : [])]));
+    });
+  };
+  renderKeys();
+  const more = button('Add key column', () => {
+    addKey();
+    renderKeys();
+  }, 'btn-ghost');
+
+  const tolerance = el('input', { type: 'number', class: 'field-input', value: '0', min: '0', step: 'any' });
+  const check = (label: string, hint: string) => {
+    const input = el('input', { type: 'checkbox' });
+    return { input, node: el('label', { class: 'clean-toggle' }, [input, el('span', { class: 'radio-label' }, [label]), el('span', { class: 'radio-hint' }, [hint])]) };
+  };
+  const looseKeys = check('Loose keys', '"INV-1 " matches "inv-1"');
+  const looseText = check('Loose text', 'ignore capitals and extra spaces in other columns');
+
+  const run = button('Compare', () => {
+    const opts: DiffOptions = { tolerance: Math.max(0, Number(tolerance.value) || 0), looseKeys: looseKeys.input.checked, looseText: looseText.input.checked };
+    const by = keys.map((k) => (labels.A[k.a] === labels.B[k.b] ? labels.A[k.a] : `${labels.A[k.a]} = ${labels.B[k.b]}`)).join(' + ');
+    const step = [
+      `Compared by ${by}`,
+      opts.tolerance ? `figures within ${opts.tolerance} count as equal` : 'figures must be equal',
+      opts.looseKeys && 'keys matched ignoring capitals and spaces',
+      opts.looseText && 'text compared ignoring capitals and spaces',
+    ].filter(Boolean).join('; ');
+    const [a, b] = [sheetOf('A'), sheetOf('B')];
+    renderResult(root, a, b, diffSheets(a, b, keys.map((k) => k.a), keys.map((k) => k.b), opts), step);
+  });
+
+  host.append(
+    el('div', { class: 'config-bar' }, pickers),
+    el('div', { class: 'options-panel' }, [
+      el('div', { class: 'key-block' }, [keyHost, more]),
+      el('div', { class: 'compare-rules' }, [
+        el('label', { class: 'field' }, [el('span', { class: 'field-label' }, ['Allowed difference in figures']), tolerance]),
+        looseKeys.node,
+        looseText.node,
+      ]),
+    ]),
+    el('div', { class: 'config-bar' }, [run]),
+  );
 }
 
-function renderResult(root: HTMLElement, result: DiffResult): void {
+/** Things about the keys that change how far the result can be relied on. */
+function keyNotes(s: DiffResult['summary']): string[] {
+  const n = (x: number): string => x.toLocaleString();
+  return [
+    ...(s.nearKeys ? [`${n(s.nearKeys)} unmatched row(s) in A would match a row in B if capitals and spaces were ignored. Turn on Loose keys to match them.`] : []),
+    ...(s.dupKeysA || s.dupKeysB
+      ? [`Some keys are on more than one row (extra rows: A ${n(s.dupKeysA)}, B ${n(s.dupKeysB)}). Every row was compared, pairing the most alike. Add a key column, such as a line number, to pair them exactly.`]
+      : []),
+    ...(s.blankKeysA || s.blankKeysB ? [`Some rows have a blank key (A ${n(s.blankKeysA)}, B ${n(s.blankKeysB)}). Blank matches blank, so look at these by hand.`] : []),
+  ];
+}
+
+function renderResult(root: HTMLElement, a: SheetData, b: SheetData, result: DiffResult, step: string): void {
   const host = root.querySelector<HTMLElement>('#result')!;
   host.innerHTML = '';
   const { summary } = result;
@@ -146,7 +207,7 @@ function renderResult(root: HTMLElement, result: DiffResult): void {
         `${rows.length.toLocaleString()} row(s)` + (rows.length > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
       ]),
     );
-    if (rows.length) gridHost.append(createDataGrid(view));
+    if (rows.length) gridHost.append(createDataGrid(view, { formatted: true }));
     else gridHost.append(el('div', { class: 'empty' }, ['No differences to show.']));
   };
   toggle.addEventListener('change', () => {
@@ -159,16 +220,34 @@ function renderResult(root: HTMLElement, result: DiffResult): void {
     { value: 'csv', label: 'CSV (.csv)' },
   ], 'xlsx');
   const dlBtn = button('Download diff', async () => {
-    const { blob, ext } = await serializeSheet(result.sheet, dl.select.value as ExportFormat);
-    downloadBlob(blob, `diff.${ext}`);
-    toast(`Diff report downloaded (.${ext})`, 'success', 3000);
+    try {
+      const out = await buildSheet(result.sheet, dl.select.value as ExportFormat, 'diff');
+      toast(`Diff report downloaded → ${out.name}`, 'success', 3000);
+      const side = (name: 'A' | 'B', rows: number, only: number) => ({
+        title: `File ${name}`,
+        lines: [{ label: 'Read', rows }, { label: `Only in ${name}`, rows: only }, { label: 'Changed', rows: summary.changed }, { label: 'Unchanged', rows: summary.same }],
+        ok: rows === only + summary.changed + summary.same,
+      });
+      await handOver(checks, {
+        inputs: [a, b],
+        results: [result.sheet],
+        tallies: [side('A', a.rows.length, summary.onlyA), side('B', b.rows.length, summary.onlyB)],
+        steps: [step],
+      }, out);
+    } catch (e) {
+      toast(`Download failed: ${msg(e)}`, 'error', 8000);
+    }
   });
+  const checks = el('div');
 
-  if (summary.dupKeysA || summary.dupKeysB) {
-    toast(`Note: duplicate keys found (A: ${summary.dupKeysA}, B: ${summary.dupKeysB}). Last occurrence used.`, 'warning', 9000);
-  }
-
-  host.append(chips, el('div', { class: 'config-bar' }, [filterLabel, dl.wrap, dlBtn]), gridHost);
+  const notes = keyNotes(summary);
+  host.append(
+    chips,
+    ...(notes.length ? [el('div', { class: 'stage-expects' }, notes.map((t) => el('div', {}, [t])))] : []),
+    el('div', { class: 'config-bar' }, [filterLabel, dl.wrap, dlBtn]),
+    checks,
+    gridHost,
+  );
   renderGrid();
 }
 

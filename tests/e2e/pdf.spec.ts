@@ -55,8 +55,8 @@ test('reads the tables out of a multi-page PDF and stacks them into one sheet', 
   await expect(page.locator('#preview .sheet-meta')).toContainText('4 rows');
   // The grid's first cell is its row number, so the data starts at index 1.
   const rows = await gridRows(page, '#preview', 5);
-  expect(rows[0]).toEqual(['1', 'statement p1', '01/04/2025', 'Opening Balance', '1000']);
-  expect(rows[1]).toEqual(['2', 'statement p1', '02/04/2025', 'NEFT ACME INDUSTRIES', '2500']);
+  expect(rows[0]).toEqual(['1', 'statement p1', '01/04/2025', 'Opening Balance', '1,000']);
+  expect(rows[1]).toEqual(['2', 'statement p1', '02/04/2025', 'NEFT ACME INDUSTRIES', '2,500']);
   expect(rows[2][1]).toBe('statement p2');
   // Accounting parentheses survive the round trip as a real negative number.
   expect(Number(rows[2][4])).toBe(-750);
@@ -149,4 +149,22 @@ test('a PDF is refused by the tools that cannot read one', async ({ page }) => {
   await page.waitForSelector('.dropzone');
   await dropFile(page, '.dropzone', 'statement.pdf', STATEMENT);
   await expect(page.locator('.toast')).toContainText('Unsupported file type ".pdf"');
+});
+
+// Office PCs run browsers that are a year or two behind. The library's normal
+// build calls functions those do not have, and the tool then found nothing.
+test('reads a PDF in a browser without the newest JavaScript features', async ({ page }) => {
+  const OLDER = `for (const [o, k] of [[Map.prototype, 'getOrInsertComputed'], [Map.prototype, 'getOrInsert'], [WeakMap.prototype, 'getOrInsertComputed'],
+    [Math, 'sumPrecise'], [Uint8Array, 'fromBase64'], [Uint8Array.prototype, 'toHex'], [Uint8Array.prototype, 'toBase64'], [Error, 'isError']]) delete o[k];\n`;
+  await page.addInitScript(OLDER);
+  let patched = 0;
+  await page.route(/pdf\.worker.*js/, async (route) => {
+    const res = await route.fetch();
+    patched++;
+    await route.fulfill({ response: res, body: OLDER + (await res.text()) });
+  });
+  await open(page);
+  await dropFile(page, '.dropzone', 'statement.pdf', STATEMENT);
+  await expect(page.locator('#found .file-list-head')).toContainText('2 table(s) found in 1 PDF(s)');
+  expect(patched).toBeGreaterThan(0);
 });

@@ -1,11 +1,11 @@
 // Resolve a native table (its sliced grid) + a user SourceSpec into a normal
 // SheetData: column selection, renaming, and type coercion (or skip). Pure and
 // testable — no SheetJS, no DOM.
-import { detectColumnType, sanitizeColumnNames } from './coltype';
-import type { TableDef, SourceSpec, SourceColumn, ColType, SheetData, CellValue } from './types';
+import { detectColumnType, readNumber, sanitizeColumnNames } from './coltype';
+import { readDate, regionOrder, remembered } from './dates';
+import type { DateOrder } from './dates';
+import type { TableDef, SourceSpec, SourceColumn, ColType, ColumnKind, SheetData, CellValue } from './types';
 
-// Numeric text like "1,000" or "-42.5" (shared shape with transform.ts).
-const NUMERIC = /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$|^-?\d+(?:\.\d+)?$/;
 const BOOL_TRUE = new Set(['true', 'yes', 'y', '1']);
 const BOOL_FALSE = new Set(['false', 'no', 'n', '0']);
 
@@ -34,8 +34,8 @@ export function buildDefaultSpec(def: TableDef): SourceSpec {
   };
 }
 
-/** Resolve a table + spec into SheetData with coerced values. */
-export function resolveSource(def: TableDef, spec: SourceSpec): SheetData {
+/** The columns a spec includes, under their new names, with values untouched. */
+export function pickColumns(def: TableDef, spec: SourceSpec): SheetData {
   const header = (def.grid[0] as CellValue[] | undefined) ?? [];
   const body = def.grid.slice(1) as CellValue[][];
 
@@ -49,68 +49,69 @@ export function resolveSource(def: TableDef, spec: SourceSpec): SheetData {
     })
     .filter((c) => c.spec.include);
 
-  const headers = cols.map((c) => c.spec.name);
-  const rawCols = cols.map((c) => body.map((r) => r[c.gi] ?? null));
+  const rows = body.map((r) => cols.map((c) => r[c.gi] ?? null));
+  // The range says where the table starts: in "C4:F120" the data starts in row 5.
+  const top = Number(/\d+/.exec(def.ref)?.[0]);
+  const fileRows = top ? rows.map((_, i) => top + 1 + i) : undefined;
+  return { name: spec.name, headers: cols.map((c) => c.spec.name), rows, totalRows: rows.length, ...(fileRows && { fileRows }), ...(def.source && { source: def.source }) };
+}
 
-  const resolvedCols = rawCols.map((values, i) => {
-    const t: ColType = spec.skipTypeDetection ? 'text' : cols[i].spec.type;
-    return coerceColumn(values, t);
+/** The types a spec asks for, one per included column. */
+export const typesOf = (spec: SourceSpec): ColType[] => spec.columns.filter((c) => c.include).map((c) => (spec.skipTypeDetection ? 'text' : c.type));
+
+/**
+ * Resolve a table + spec into SheetData with coerced values.
+ * @param onLoss told of each column where values could not be read as the type
+ *   chosen for it, and so became blank.
+ */
+export function resolveSource(def: TableDef, spec: SourceSpec, onLoss?: (note: string) => void): SheetData {
+  const { sheet, losses } = applyTypes(pickColumns(def, spec), typesOf(spec));
+  if (onLoss) losses.forEach(onLoss);
+  return sheet;
+}
+
+/** Read every column as its type. Says what could not be read: a figure that
+ *  goes blank in silence is a total that is wrong in silence. */
+export function applyTypes(raw: SheetData, asked: ColType[]): { sheet: SheetData; losses: string[] } {
+  const types = raw.headers.map((h, i) => {
+    const t = asked[i] ?? 'auto';
+    return t === 'auto' ? detectColumnType(h, raw.rows.map((r) => r[i] ?? null)) : t;
   });
-
-  const rows: CellValue[][] = body.map((_, ri) => resolvedCols.map((col) => col[ri]));
-  return { name: spec.name, headers, rows, totalRows: rows.length };
+  const sheetTypes = types.map((t): ColumnKind => (t === 'dmy' || t === 'mdy' ? 'date' : t === 'auto' ? 'text' : t));
+  const region = regionOrder();
+  const readers = types.map((t) => remembered((v: string | number | boolean) => coerceCell(v, t, region)));
+  const lost = types.map(() => ({ n: 0, example: '' }));
+  const rows = raw.rows.map((r) =>
+    types.map((t, i) => {
+      const v = r[i] ?? null;
+      if (v === null || (typeof v === 'string' && v.trim() === '')) return null;
+      const out = t === 'text' ? String(v) : readers[i](v);
+      if (out === null && !lost[i].n++) lost[i].example = String(v).slice(0, 40);
+      return out;
+    }),
+  );
+  const losses = lost.flatMap(({ n, example }, i) =>
+    n ? [`"${raw.headers[i]}": ${n.toLocaleString()} value${n === 1 ? '' : 's'} could not be read as a ${sheetTypes[i]} and became blank, such as ${JSON.stringify(example)}.`] : [],
+  );
+  return { sheet: { ...raw, rows, types: sheetTypes }, losses };
 }
 
-// ---- coercion --------------------------------------------------------------
-
-function coerceColumn(values: CellValue[], type: ColType): CellValue[] {
-  const effective = type === 'auto' ? inferType(values) : type;
-  return values.map((v) => coerceCell(v, effective));
-}
-
-/** Auto: number if every non-empty value is numeric; boolean if all boolean-ish; else text. */
-function inferType(values: CellValue[]): ColType {
-  const nonEmpty = values.filter((v) => v !== null && v !== undefined && String(v).trim() !== '');
-  if (!nonEmpty.length) return 'text';
-  if (nonEmpty.every(isNumeric)) return 'number';
-  if (nonEmpty.every((v) => isBool(v) !== null)) return 'boolean';
-  return 'text';
-}
-
-function coerceCell(v: CellValue, type: ColType): CellValue {
-  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+function coerceCell(v: string | number | boolean, type: ColType, region: DateOrder): CellValue {
   switch (type) {
-    case 'number': {
-      if (typeof v === 'number') return v;
-      const n = Number(String(v).trim().replace(/,/g, ''));
-      return Number.isFinite(n) ? n : null;
-    }
+    case 'number':
+      return readNumber(v);
     case 'boolean': {
-      const b = isBool(v);
-      return b;
+      if (typeof v === 'boolean') return v;
+      const s = String(v).trim().toLowerCase();
+      return BOOL_TRUE.has(s) ? true : BOOL_FALSE.has(s) ? false : null;
     }
-    case 'date': {
-      const d = v as unknown;
-      if (d instanceof Date) return d.toISOString().slice(0, 10);
-      return String(v);
-    }
-    case 'text':
+    case 'date':
+    case 'dmy':
+    case 'mdy':
+      return readDate(String(v), type === 'date' ? region : type)?.iso ?? null;
     default:
-      return typeof v === 'string' ? v : String(v);
+      return String(v);
   }
-}
-
-function isNumeric(v: CellValue): boolean {
-  if (typeof v === 'number') return Number.isFinite(v);
-  return typeof v === 'string' && NUMERIC.test(v.trim());
-}
-
-function isBool(v: CellValue): boolean | null {
-  if (typeof v === 'boolean') return v;
-  const s = String(v).trim().toLowerCase();
-  if (BOOL_TRUE.has(s)) return true;
-  if (BOOL_FALSE.has(s)) return false;
-  return null;
 }
 
 function colLetter(i: number): string {
@@ -125,16 +126,3 @@ function colLetter(i: number): string {
 }
 
 export type { SourceColumn };
-
-/**
- * The same cleaning and type detection for a plain sheet, which reaches the
- * notebook without a TableDef and so never passed through buildDefaultSpec.
- * A sheet dropped straight in got raw headers and raw values; a native Excel
- * Table got cleaned ones. Same file, two answers, depending on how it was saved.
- */
-export function prepareSheet(sheet: SheetData): { sheet: SheetData; types: ColType[] } {
-  const headers = sanitizeColumnNames(sheet.headers.map(String));
-  const types = headers.map((h, i) => detectColumnType(h, sheet.rows.map((r) => r[i] ?? null)));
-  const rows = sheet.rows.map((r) => types.map((t, i) => coerceCell(r[i] ?? null, t)));
-  return { sheet: { ...sheet, headers, rows }, types };
-}

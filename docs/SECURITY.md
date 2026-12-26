@@ -6,7 +6,7 @@ states what that means technically and how it is enforced and tested.
 > **Getting it approved?** [`SECURITY-APPROVAL.md`](SECURITY-APPROVAL.md) is the
 > same material written for a reviewing partner and an IT administrator, with
 > checks they can run themselves and an honest register of what is still open.
-> It currently discloses one open issue: the `xlsx` advisories in its §5.
+> The `xlsx` advisories it used to disclose are closed (its §5).
 
 ## Data flow
 
@@ -65,9 +65,10 @@ with the relaxation. Accepted deliberately, with these boundaries:
   profile on this machine; `connect-src 'self'` makes leaving impossible.
 - **No spreadsheet file is persisted.** Uploaded files live only in memory for
   the duration of a task, in every tool.
-- **One exception, by design: the Python notebook draft.** So that a crashed
+- **Three things are kept, by design. First, the Python notebook draft.** So that a crashed
   tab or a closed window doesn't destroy an hour of work, the notebook keeps a
-  copy of *itself* — cell code, notes, and printed/tabular results — under the
+  copy of *itself* — cell code, notes, printed/tabular results, and how each table
+  was cleaned (column names, and any value typed into a step) — under the
   `localStorage` key `exceltools.notebook.draft.v1` (`src/core/nbstore.ts`).
   Charts are excluded and tables are truncated to 50 rows, so it holds a
   fragment of results rather than a dataset; it is overwritten as you type and
@@ -77,7 +78,21 @@ with the relaxation. Accepted deliberately, with these boundaries:
     writes. Recommended on shared or kiosk machines.
   - **Clear it** at any time with *Discard* on the restore banner, or by
     clearing site data in the browser.
-  - No other tool writes to `localStorage`, `sessionStorage`, IndexedDB, or
+- **Second, the recipes a user chooses to save.** Nothing is written until
+  *Save recipe* is pressed. The `localStorage` key `exceltools.recipes.v1`
+  (`src/core/recipe.ts`) holds the recipe's name, its settings and the column
+  names of the files. It holds no rows. **One case does hold cell values:** with
+  the *Custom grouping* split, the values that were given a file name, such as
+  vendor names, are part of the settings. The app says so on the screen.
+  - **Clear it** with the ✕ beside the recipe, or by clearing site data.
+- **Third, the SQL queries a user chooses to save.** Nothing is written until *Save
+  query* is pressed. The `localStorage` key `exceltools.queries.v1`
+  (`src/core/savedquery.ts`) holds the SQL, table and column names, cleaning steps and
+  the user's own checks. It holds no rows. **It does hold what the user typed**, such as
+  a vendor name in the SQL or a trial balance figure in a check. The app says so beside
+  the button.
+  - **Clear it** with the ✕ beside the query, or by clearing site data.
+  - Nothing else writes to `localStorage`, `sessionStorage`, IndexedDB, or
     cookies, and nothing writes a cookie at all.
 - The service worker (Workbox, `vite.config.ts`) caches **only application assets
   and the DuckDB engine** — never user files. Precache globs match app code,
@@ -90,7 +105,7 @@ All self-hosted; none loaded from a CDN at runtime.
 
 | Package | Pinned | Role |
 | --- | --- | --- |
-| `xlsx` (SheetJS) | `0.18.5` | Parse/serialize spreadsheets |
+| `xlsx` (SheetJS) | `0.20.3`, from `cdn.sheetjs.com` | Parse/serialize spreadsheets |
 | `fflate` | `^0.8.2` | Zip multi-file outputs |
 | `@duckdb/duckdb-wasm` | `^1.29.0` | In-browser SQL engine |
 | `pdfjs-dist` | `^6.2.108` | Read the text layer of PDFs (PDF tables tool) |

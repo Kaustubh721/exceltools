@@ -5,9 +5,12 @@
 import { createDropzone } from '../ui/dropzone';
 import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
+import { noticeIfPlain } from '../ui/formatnotice';
 import { el, button, selectField, radioGroup } from '../ui/controls';
-import { parseFile, serializeSheet, serializeWorkbook } from '../core/parser';
-import { downloadBlob } from '../core/fileio';
+import { headerField } from '../ui/headerpick';
+import { buildBook, buildSheet } from '../ui/deliver';
+import { handOver } from '../ui/checks';
+import { parseFile } from '../core/parser';
 import { mergeStack, type NamedSheet } from '../core/transform';
 import type { ExportFormat, SheetData } from '../core/types';
 
@@ -32,6 +35,7 @@ export function mountMerge(root: HTMLElement): void {
       <div id="dz"></div>
       <div id="files"></div>
       <div id="options"></div>
+      <div id="checks"></div>
       <div id="preview"></div>
     </div>`;
 
@@ -78,6 +82,11 @@ function renderFiles(root: HTMLElement): void {
       el('div', { class: 'file-row' }, [
         el('span', { class: 'file-name' }, [ns.source]),
         el('span', { class: 'file-meta' }, [`${ns.sheet.headers.length} cols · ${ns.sheet.totalRows} rows`]),
+        headerField(ns.sheet, (s) => {
+          ns.sheet = s;
+          renderFiles(root);
+          renderPreview(root);
+        }, `Header row in ${ns.source}`),
         remove,
       ]),
     );
@@ -120,7 +129,7 @@ function renderOptions(root: HTMLElement): void {
     controls.append(wrap, srcLabel);
   }
 
-  const go = button('Merge & download', () => runMerge(getFormat()));
+  const go = button('Merge & download', () => runMerge(root, getFormat()));
   controls.append(go);
   host.append(el('div', { class: 'options-panel' }, [modeCtrl, controls]));
 }
@@ -128,6 +137,7 @@ function renderOptions(root: HTMLElement): void {
 function renderPreview(root: HTMLElement): void {
   const host = root.querySelector<HTMLElement>('#preview')!;
   host.innerHTML = '';
+  root.querySelector<HTMLElement>('#checks')!.innerHTML = '';
   if (loaded.length < 1) return;
 
   if (mode === 'stack') {
@@ -136,7 +146,7 @@ function renderPreview(root: HTMLElement): void {
       `Preview — ${merged.headers.length} columns · ${merged.totalRows.toLocaleString()} rows` +
         (merged.totalRows > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
     ]));
-    host.append(createDataGrid(limit(merged)));
+    host.append(createDataGrid(limit(merged), { formatted: true }));
   } else {
     host.append(el('div', { class: 'sheet-meta' }, [
       `Will produce one .xlsx with ${loaded.length} sheet(s).`,
@@ -144,26 +154,27 @@ function renderPreview(root: HTMLElement): void {
   }
 }
 
-async function runMerge(format: ExportFormat): Promise<void> {
+async function runMerge(root: HTMLElement, format: ExportFormat): Promise<void> {
   if (!loaded.length) {
     toast('Add at least one file first.', 'warning');
     return;
   }
+  // Inputs without readable formatting (CSV, .xls) still merge; they go in plain.
   try {
-    if (mode === 'stack') {
-      const merged = mergeStack(loaded, addSource);
-      const { blob, ext } = await serializeSheet(merged, format);
-      downloadBlob(blob, `merged.${ext}`);
-      toast(`Merged ${loaded.length} sheet(s) → merged.${ext}`, 'success', 3500);
-    } else {
-      const sheets: SheetData[] = loaded.map((ns, i) => ({
-        ...ns.sheet,
-        name: sheetName(ns.source, i),
-      }));
-      const { blob, ext } = await serializeWorkbook(sheets);
-      downloadBlob(blob, `merged.${ext}`);
-      toast(`Merged into one workbook with ${sheets.length} sheet(s)`, 'success', 3500);
-    }
+    const stack = mode === 'stack';
+    const results = stack ? [mergeStack(loaded, addSource)] : loaded.map((ns, i) => ({ ...ns.sheet, name: sheetName(ns.source, i) }));
+    const out = stack ? await buildSheet(results[0], format, 'merged') : await buildBook(results, 'merged', true);
+    toast(`Merged ${loaded.length} sheet(s) → ${out.name}`, 'success', 3500);
+    if (!stack || format === 'xlsx') noticeIfPlain(loaded.map((ns) => ({ fileName: ns.source.replace(/#.*$/, ''), sheet: ns.sheet })));
+    await handOver(root.querySelector<HTMLElement>('#checks')!, {
+      inputs: loaded.map((ns) => ns.sheet),
+      results,
+      steps: [
+        stack
+          ? `Stacked ${loaded.length} sheet(s) into one, matching columns by name${addSource ? ', with a Source column' : ''}`
+          : `Put ${loaded.length} sheet(s) into one workbook, a tab each`,
+      ],
+    }, out);
   } catch (e) {
     toast(`Merge failed: ${msg(e)}`, 'error', 8000);
   }

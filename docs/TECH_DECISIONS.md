@@ -234,11 +234,13 @@ Two display decisions belong with it. Figures in a result grid are digit-grouped
 and right-aligned with `tabular-nums`, in the *viewer's* locale — an Indian
 machine gets `16,43,552` without us guessing — because a column of finance
 figures that cannot be read down is not a result. It is opt-in per grid
-(`formatNumbers`) so the conversion previews keep showing values exactly as
+(`formatted`) so the conversion previews keep showing values exactly as
 stored, and it is display-only: exports carry raw values. Note that enabling it
 also changed how wide the column must be — tabular digits are wider than the
 grid's proportional average, so `fitWidth` measures formatted numbers at their
 own rate, or the grouping truncates the very figures it was added to clarify.
+(Decision 23 widened this: all grids now put numbers on the right, and widths are
+measured with the font itself.)
 
 Finally, an empty result. `_xt_to_table` now treats an empty list, tuple or dict
 as a table with no rows rather than letting it fall through to `repr`, so a
@@ -246,6 +248,161 @@ filter that matched nothing renders as *"No rows — the step ran without error"
 instead of `[]`. For a reconciliation, nothing found is frequently the answer;
 it should not look like a failure. The pandas path already carried the column
 names in that case, so they are shown.
+
+## Decision 15 — formatted exports copy the source XML
+
+SheetJS community reads values but not styles, so every `.xlsx` the tools wrote
+came out bare. ExcelJS was the obvious library to add. It was rejected: it loads
+the whole workbook as objects and rewrites it, which costs memory on large dumps
+and adds a dependency tree to a suite whose pitch is that it can be audited.
+
+Instead the parser records which source row each data row came from
+(`SheetOrigin`), the tools pass that along, and `src/core/styled.ts` copies the
+matching `<row>` and `<c>` elements into a new package. It uses `fflate`, which
+was already here. A split into 500 files takes about as long as it did before.
+
+The source `File` is read again at export instead of being held in memory. If it
+was changed on disk in the meantime, the browser refuses the read and the user
+is asked to add it again.
+
+## Decision 16 — finished files are opened again and checked
+
+After each download the app reopens the output file, counts its rows, totals its
+columns and compares them with the input (`src/core/evidence.ts`,
+`src/core/measurefile.ts`). Checking the data in memory would only prove that the
+app agrees with itself. The result is shown on screen, with SHA-256 fingerprints
+of the files, and can be copied as text. It is never added to the output file.
+Outputs over 40 MB, Markdown and HTML are not reopened, and the panel says so.
+
+These checks catch lost rows and changed amounts. They do not prove that the
+right column or rule was chosen.
+
+## Decision 17 — recipes have a fixed order
+
+A recipe always runs clean, stack, remove duplicates, split. A free-form recorder
+across tools was considered. It would need every tool to describe its settings in
+a common form, and it would let a user save an order that gives a wrong answer,
+such as removing duplicates before the spaces are trimmed. Columns are saved by
+name, so a moved column does not break a recipe and a missing one stops it.
+
+## Decision 18 — the notebook loads by column and restarts from the files
+
+Tables used to reach Python as rows of JavaScript values. A blank arrived as
+JavaScript's `null`, which pandas does not see as missing, so any column with a gap
+could not be added up. Tables now cross as JSON columns, with the date columns
+named, and the row count is compared on arrival. The Python side lives in
+`src/workers/runtime.py`, an ordinary file that system Python can run.
+
+Cells have their own set of names, apart from the engine's. Run all clears that set
+and puts the tables back as loaded. Carrying on from memory, as Jupyter does, meant
+`df["Amount"] *= 1.18` was applied again on each run.
+
+A column's type is decided from every value (`detectColumn` in
+`src/core/coltype.ts`). A column that is nearly numbers or dates stays text and the
+user is told why. Choosing a type by hand can blank a value it cannot read, and
+that is counted and reported.
+
+pdf.js is loaded from its `legacy` build. The normal build calls functions that
+Chrome 131 does not have, and PDF tables found nothing there.
+
+## Decision 19 — base tables are cleaned in recorded steps, and results tie back to them
+
+Query and the notebook share one layer (`src/core/prepare.ts`). A table is the rows
+from the file, a list of steps, and the types. The steps always run again from the
+file's rows, so one can be changed later and its effect stated. Cleaning in SQL or
+code still works, but leaves no count of what it removed.
+
+`src/core/sanity.ts` compares a result with the tables it names. Columns are matched
+by name, or by an equal total when no name matches. A higher total is flagged. A
+lower one is only stated, because a filter is a normal reason for it. The checks do
+not follow the logic of the code. They can miss an error that leaves the total right.
+
+**Dates written as text** follow the region's order, as in Excel. A browser cannot see
+the Windows region setting, and Chrome often reports American English on PCs in
+India. So month first needs both American English and an American time zone. If only
+the other order fits every value in a column, that order is used.
+
+## Decision 20 — saved queries match files by column name
+
+A saved query (`src/core/savedquery.ts`) is run on a different file each month. Exports
+gain and move columns, so the notebook's rule (same columns, same order) would refuse
+most of them. Steps follow their column by name. If the column has gone, the step is
+left out and reported, never moved to a similar column. If two files fit a table equally
+well, the app pairs them and tells the user to check the names.
+
+Types found from the values are found again each time. Two are kept: types the user
+chose, and day-first or month-first order. A month with no date after the 12th cannot
+prove its order again.
+
+## Decision 21 — the panel lists tables, and the table view holds the detail
+
+The data panel used to show every column with its counts and notes. With three ordinary
+tables, 4 of 41 columns were in sight. The panel now has a short entry for each table,
+and column names behind an arrow, because code has to spell them exactly.
+
+Selecting a table opens it over the work area (`src/ui/tablemanager.ts`), hiding the
+notebook or query until the user goes back. Column figures (`src/core/colstats.ts`) are
+shown only where they mean something: no total for invoice numbers, and no first and last
+in the alphabet for names. A number series held as text does get a range.
+
+## Decision 22 — the health check reports, and the user decides
+
+`src/core/health.ts` looks for what an auditor would test first. No library was used:
+data profilers are Python or server tools, and none knows a voucher series or a vendor's
+bill number.
+
+It assumes one row is one entry. Where the data says otherwise, a check stays silent or
+says it was not made: a bill number repeated on many lines is not a duplicate, and
+numbers less than half used are not a series. Limits are set to be quiet: 5% of a column
+for rare values, and ten times the usual spread for large amounts.
+
+Nothing is removed by itself. A cleaning step is offered only for rows repeated in full,
+total and heading rows, and extra spaces. Two entries that differ only in their number
+may both be right.
+
+## Decision 23 — IBM Plex, and two ways to show a value
+
+The home page heading and the notebook title were not shown in their own font. Two of
+its files held accented letters only, so the browser fell back to Georgia without a
+word. A test now asks the browser which font it drew with.
+
+IBM Plex replaced all three fonts. Source Sans, Public Sans and the old Instrument Sans
+were set side by side on the same GSTINs and amounts. In Plex, 1, l and I differ, digits
+share one width without a setting, and "₹" is included. The files are unmodified, since
+the name "Plex" is reserved for those.
+
+Grids show values in one of two ways. Convert shows them as stored, because what the
+file will hold is the question there. Every other grid is set out to be read: commas,
+two decimals where any amount has paise, and "01 Apr 2025". In both, numbers sit on the
+right, so a number held as text stands out. Copies and downloads always hold the raw
+values.
+
+References, codes and years get no commas and no total. The column name decides, SAP's
+short names included. Where it says nothing, the values do (`isMeasure` in
+`core/coltype.ts`): whole numbers from 1950 to 2099 are years, and long numbers of one
+length are references. This is a guess. A count of 2,025 in a column with no telling
+name shows without its comma.
+
+There are six text sizes: 12, 13, 14, 16, 20 and 28. The privacy page alone has a larger
+title. Bold is for titles, main buttons, table headings and what needs a look. On a
+touch screen, boxes that take typing use 16, because an iPhone zooms in on anything
+smaller.
+
+## Decision 24 — What client files do that samples do not
+
+Files were made in the shape of an SAP vendor ledger, a Tally day book, GSTR-2B and a
+bank statement. They showed two faults that tidy samples had not.
+
+- **Headings in two rows.** GSTR-2B has "Invoice Details" over four columns, and
+  "Taxable Value" in the upper row alone. The title was taken as the heading, so the
+  amounts stayed as text. The two rows are now read as one set of names, only when
+  together they fill the columns and one alone does not. A merged file gets the full
+  names. Split, Clean and Dedupe keep both rows as they were.
+- **A total with no label.** SAP puts one at the foot, and it doubled the column total.
+  The health check now finds a row of figures alone that equals the rows above it.
+
+These are made-up files, not client files. The rules are strict so that a miss is more
+likely than a wrong change; the header row can be chosen by hand.
 
 ## Open risks carried into later phases
 

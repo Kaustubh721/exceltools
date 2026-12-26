@@ -310,3 +310,113 @@ describe('cleanSheet — figures that stayed as text', () => {
     expect(r.numbersUnconverted).toBe(0);
   });
 });
+
+describe('mergeStack with repeated column names', () => {
+  const input = (source: string, headers: string[], ...rows: (string | number)[][]) => ({
+    source,
+    sheet: { name: source, headers, rows, totalRows: rows.length },
+  });
+
+  it('keeps every column, matching repeats by occurrence', () => {
+    const out = mergeStack(
+      [input('a', ['ID', 'Amount'], [1, 10]), input('b', ['Amount', 'ID', 'Amount'], [20, 2, 21]), input('c', ['ID', 'Amount', 'Amount'], [3, 30, 31])],
+      false,
+    );
+    expect(out.headers).toEqual(['ID', 'Amount', 'Amount']);
+    expect(out.rows).toEqual([[1, 10, null], [2, 20, 21], [3, 30, 31]]);
+  });
+
+  it('does not confuse an input column called Source with the added one', () => {
+    const out = mergeStack([input('a', ['Source', 'ID'], ['SAP', 1])], true);
+    expect(out.headers).toEqual(['Source', 'Source', 'ID']);
+    expect(out.rows).toEqual([['a', 'SAP', 1]]);
+  });
+});
+
+describe('diffSheets with repeated or differently named columns', () => {
+  const sheet = (headers: string[], ...rows: (string | number)[][]) => ({ name: 's', headers, rows, totalRows: rows.length });
+
+  it('sees a change in the second column of the same name', () => {
+    const out = diffSheets(sheet(['ID', 'Amount', 'Amount'], [1, 100, 5]), sheet(['ID', 'Amount', 'Amount'], [1, 100, 999]), 0, 0);
+    expect(out.summary).toMatchObject({ changed: 1, same: 0 });
+    expect(out.sheet.headers).toEqual(['Status', 'Changed fields', 'ID', 'Amount', 'Amount']);
+    expect(out.sheet.rows[0]).toEqual(['Changed', 'Amount (2): 5→999', 1, 100, 999]);
+  });
+
+  it('reports a repeated column that only one file has', () => {
+    const out = diffSheets(sheet(['ID', 'Amount'], [1, 100]), sheet(['ID', 'Amount', 'Amount'], [1, 100, 7]), 0, 0);
+    expect(out.sheet.rows[0]).toEqual(['Changed', 'Amount (2): ∅→7', 1, 100, 7]);
+  });
+
+  it('pairs the key columns even when their names and positions differ', () => {
+    const out = diffSheets(
+      sheet(['Name', 'Invoice'], ['x', 'I1'], ['y', 'I2']),
+      sheet(['Ref No', 'Name'], ['I1', 'x'], ['I3', 'z']),
+      1,
+      0,
+    );
+    expect(out.summary).toMatchObject({ same: 1, changed: 0, onlyA: 1, onlyB: 1 });
+    expect(out.sheet.headers).toEqual(['Status', 'Changed fields', 'Name', 'Invoice']);
+    expect(out.sheet.rows[2]).toEqual(['Only in B', '', 'z', 'I3']);
+  });
+
+  it('still compares a column that shares the key name but is not the key', () => {
+    const out = diffSheets(sheet(['ID', 'Ref'], [1, 'a']), sheet(['ID', 'Ref'], [9, 'a']), 1, 1);
+    expect(out.sheet.rows[0].slice(0, 2)).toEqual(['Changed', 'ID: 1→9']);
+  });
+});
+
+describe('diffSheets on real audit data', () => {
+  const lines = (...rows: (string | number | null)[][]) => sheet(['Invoice', 'Line', 'Amount'], rows);
+
+  it('compares every line of an invoice, not only the last', () => {
+    const out = diffSheets(lines(['INV-1', 'a', 100], ['INV-1', 'b', 50]), lines(['INV-1', 'a', 999], ['INV-1', 'b', 50]), 0, 0);
+    expect(out.summary).toMatchObject({ changed: 1, same: 1, onlyA: 0, onlyB: 0, dupKeysA: 1, dupKeysB: 1 });
+    expect(out.sheet.rows[0].slice(0, 2)).toEqual(['Changed', 'Amount: 100→999']);
+  });
+
+  it('pairs identical lines first, whatever order they are in', () => {
+    const out = diffSheets(lines(['I', 'a', 1], ['I', 'b', 2], ['I', 'c', 3]), lines(['I', 'c', 3], ['I', 'a', 1]), 0, 0);
+    expect(out.summary).toMatchObject({ same: 2, changed: 0, onlyA: 1, onlyB: 0 });
+    expect(out.sheet.rows[1][0]).toBe('Only in A');
+  });
+
+  it('finds the one odd line among thousands sharing a key', () => {
+    const many = Array.from({ length: 3000 }, (_, i) => ['K', `L${i}`, i]);
+    const out = diffSheets(lines(...many), lines(['K', 'new', 7], ...many), 0, 0);
+    expect(out.summary).toMatchObject({ same: 3000, changed: 0, onlyA: 0, onlyB: 1 });
+  });
+
+  it('puts every row of both sheets in exactly one line', () => {
+    const a = lines(['1', 'a', 1], ['1', 'b', 2], ['2', 'c', 3], [null, 'd', 4]);
+    const b = lines(['1', 'a', 1], ['3', 'c', 3], [null, 'x', 9], [null, 'd', 4]);
+    const { summary: s } = diffSheets(a, b, 0, 0);
+    expect(s.onlyA + s.changed + s.same).toBe(4);
+    expect(s.onlyB + s.changed + s.same).toBe(4);
+    expect(s).toMatchObject({ blankKeysA: 1, blankKeysB: 2 });
+  });
+
+  it('matches on several key columns', () => {
+    const { summary } = diffSheets(lines(['1', 'a', 1], ['1', 'b', 2]), lines(['1', 'b', 2], ['1', 'a', 5]), [0, 1], [0, 1]);
+    expect(summary).toMatchObject({ same: 1, changed: 1, dupKeysA: 0 });
+  });
+
+  it('ignores float noise always, and small differences when told to', () => {
+    const run = (x: number | string, y: number | string, tolerance = 0) => diffSheets(lines(['1', '', x]), lines(['1', '', y]), 0, 0, { tolerance }).summary.same;
+    expect(run(0.1 + 0.2, 0.3)).toBe(1);
+    expect(run(100, 100.01)).toBe(0);
+    expect(run(100, 100.4, 0.5)).toBe(1);
+    expect(run(100, 101, 1)).toBe(1);
+    expect(run(100, '100.00')).toBe(1);
+    expect(run('007', '7')).toBe(0);
+    expect(run(123456789012.34, 123456789012.35)).toBe(0); // a paisa still counts
+  });
+
+  it('matches loosely only when asked, and says when that would help', () => {
+    const a = lines(['INV-1 ', 'x', 1]);
+    const b = lines(['inv-1', 'X', 1]);
+    expect(diffSheets(a, b, 0, 0).summary).toMatchObject({ onlyA: 1, onlyB: 1, nearKeys: 1 });
+    expect(diffSheets(a, b, 0, 0, { looseKeys: true }).summary).toMatchObject({ changed: 1, nearKeys: 0 });
+    expect(diffSheets(a, b, 0, 0, { looseKeys: true, looseText: true }).summary).toMatchObject({ same: 1 });
+  });
+});

@@ -32,7 +32,7 @@ test('detects the Excel Table, lets you rename it, registers typed columns', asy
   await page.click('button:has-text("Run query")');
   await page.waitForSelector('#result .grid-row');
   const rows = await gridRows(page);
-  expect(rows[0][1]).toBe('4000');
+  expect(rows[0][1]).toBe('4,000');
 });
 
 test('skip type detection imports the column as text', async ({ page }) => {

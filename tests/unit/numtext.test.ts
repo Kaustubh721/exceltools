@@ -97,4 +97,11 @@ describe('looksNumericButUnparsed', () => {
     // A reference is not a failed number; flagging it would bury the real ones.
     expect(looksNumericButUnparsed('INV-2024')).toBe(false);
   });
+
+  it('leaves codes, account numbers, dates and times as text', () => {
+    for (const s of ['00123', '-007', '1234567890123456']) expect(numberFromText(s)).toBeNull();
+    expect(numberFromText('0.5')?.value).toBe(0.5);
+    for (const s of ['2025-01-31', '31/01/2025', '31.01.25', '2025-01-31 10:00:00', '10:30']) expect(looksNumericButUnparsed(s)).toBe(false);
+    expect(looksNumericButUnparsed('00123')).toBe(true); // reported, not dropped
+  });
 });

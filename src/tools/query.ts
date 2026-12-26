@@ -8,9 +8,19 @@ import { openDataPanel, closeDataPanel } from '../app/shell';
 import { el, button, selectField } from '../ui/controls';
 import { createSourceBar } from '../ui/toolchrome';
 import { tableSetupCard, type SourceSetup } from '../ui/source-setup';
-import { parseFile, serializeSheet } from '../core/parser';
-import { resolveSource } from '../core/source';
-import { downloadBlob } from '../core/fileio';
+import { headerField } from '../ui/headerpick';
+import { parseFile } from '../core/parser';
+import { buildDefaultSpec, pickColumns, typesOf } from '../core/source';
+import { buildBase, tableSteps, tableTallies, type BaseTable } from '../core/prepare';
+import { checkResult, limitOf, tablesInSql, type Control } from '../core/sanity';
+import { closeTableView, leaveTableView, markOpenTable, openTableManager, showColumn } from '../ui/tablemanager';
+import { copyButtons, tableList, type ListedTable } from '../ui/tablelist';
+import { sanityBlock } from '../ui/sanity';
+import { handOver as handOverFile } from '../ui/checks';
+import { buildSheet } from '../ui/deliver';
+import { savedList, savedOn } from '../ui/saved';
+import { keepSetup, matchTables, refit, savedQueries, type SavedQuery } from '../core/savedquery';
+import { withHeader } from '../core/header';
 import type { SheetData, ExportFormat, TableDef } from '../core/types';
 
 const PREVIEW_ROWS = 5000;
@@ -18,23 +28,33 @@ const PREVIEW_ROWS = 5000;
 // few enough that a careless paste is not a data dump.
 const AI_SAMPLE_ROWS = 5;
 
-interface TableInfo {
-  name: string;
-  columns: string[];
-  rows: number;
-  source: string;
-}
+/** A table in the engine. One made by a query remembers the query, so that it
+ *  can be made again when a table it reads is cleaned differently. */
+type Table = BaseTable & { made?: { sql: string; reads: string[] }; file?: PendingSheet };
 
 interface PendingSheet {
   sheet: SheetData;
   source: string;
   defaultName: string;
+  /** The table of the saved query this sheet looks like. */
+  as?: string;
+  /** Columns the user left out of it. */
+  left?: string[];
 }
 
-let tables: TableInfo[] = [];
+let tables: Table[] = [];
 let pendingTables: TableDef[] = [];
 let pendingSheets: PendingSheet[] = [];
 let engineReady = false;
+/** Kept between runs: a check that must hold should not need adding again. */
+let controls: Control[] = [];
+/** The query as typed, so that adding a file or leaving the page keeps it. */
+let sqlText = '';
+/** The saved query in use, and what could not be settled about its files. */
+let work: SavedQuery | null = null;
+let unsure: string[] = [];
+/** True once it has been taken up for new files, rather than just saved. */
+let reused = false;
 
 /**
  * Mount the SQL workspace into `root`.
@@ -45,21 +65,27 @@ let engineReady = false;
  * vanished while the engine could still query it.
  */
 export function mountQuery(root: HTMLElement): void {
-  const resuming = tables.length > 0 || pendingTables.length > 0 || pendingSheets.length > 0;
+  const resuming = tables.length > 0 || pendingTables.length > 0 || pendingSheets.length > 0 || work !== null;
   if (!resuming) {
     tables = [];
     pendingTables = [];
     pendingSheets = [];
     engineReady = false;
+    controls = [];
+    sqlText = '';
   }
   root.innerHTML = `
     <div class="tool-body">
+      <div id="saved"></div>
+      <div id="work"></div>
       <div id="dz"></div>
       <div id="setup"></div>
+      <div id="manage"></div>
       <div id="editor"></div>
       <div id="result"></div>
     </div>`;
 
+  renderSaved(root);
   renderDropzone(root, !tables.length);
   if (resuming) {
     renderSetup(root);
@@ -90,7 +116,7 @@ function renderDropzone(root: HTMLElement, expanded: boolean): void {
   host.append(
     createSourceBar({
       summary: `${tables.length} table${tables.length === 1 ? '' : 's'} ready`,
-      items: tables.map((t) => ({ name: t.name, meta: `${t.rows.toLocaleString()} rows` })),
+      items: tables.map((t) => ({ name: t.name, meta: `${t.sheet.totalRows.toLocaleString()} rows` })),
       addLabel: '＋ Add more files',
       onAdd: () => renderDropzone(root, true),
     }),
@@ -98,6 +124,7 @@ function renderDropzone(root: HTMLElement, expanded: boolean): void {
 }
 
 async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
+  leaveTableView();
   const setupHost = root.querySelector<HTMLElement>('#setup')!;
   setupHost.innerHTML = `<div class="loading">Reading files…</div>`;
 
@@ -118,6 +145,8 @@ async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
     }
   }
   engineReady = true;
+  matchPending();
+  renderWork(root);
   renderSetup(root);
   void renderSchema();
   renderEditor(root);
@@ -133,13 +162,28 @@ function renderSetup(root: HTMLElement): void {
   // Plain sheets: one compact row each — include + name.
   const sheetRows = pendingSheets.map((p) => {
     const include = el('input', { type: 'checkbox' }) as HTMLInputElement;
-    include.checked = true;
+    // With a saved query in use, a sheet it does not know is usually a notes tab.
+    include.checked = !work || p.as !== undefined;
     const name = el('input', { class: 'field-input col-name' }) as HTMLInputElement;
-    name.value = p.defaultName.replace(/\.[^.]+$/, '');
+    name.value = p.as ?? p.defaultName.replace(/\.[^.]+$/, '');
+    name.setAttribute('aria-label', `Table name for ${p.source}`);
+    const meta = el('span', { class: 'file-meta' });
+    const headHost = el('span');
+    const showHeader = () => {
+      meta.textContent = `${work && !p.as ? 'Not in the saved query · ' : ''}${p.sheet.headers.length} cols · ${p.sheet.totalRows.toLocaleString()} rows`;
+      headHost.replaceChildren(
+        headerField(p.sheet, (s) => {
+          p.sheet = s;
+          showHeader();
+        }, `Header row in ${p.source}`),
+      );
+    };
+    showHeader();
     const row = el('div', { class: 'col-row sheet-stage-row' }, [
       el('label', { class: 'checkbox' }, [include, el('span', { class: 'col-src' }, [p.source + (p.sheet.name !== p.source ? ` › ${p.sheet.name}` : '')])]),
       name,
-      el('span', { class: 'file-meta' }, [`${p.sheet.headers.length} cols · ${p.sheet.totalRows.toLocaleString()} rows`]),
+      headHost,
+      meta,
     ]);
     return { p, include, name, row };
   });
@@ -149,25 +193,29 @@ function renderSetup(root: HTMLElement): void {
 
   const total = sheetRows.length + setups.length;
   const registerBtn = button(`Register ${total} table(s)`, async () => {
+    unsure = [];
     const duck = await import('../core/duckdb');
     const used = new Set(tables.map((t) => t.name));
     for (const r of sheetRows) {
       if (!r.include.checked) continue;
       try {
         const name = duck.tableIdent(r.name.value.trim() || r.p.defaultName, used);
-        await duck.registerSheet(name, r.p.sheet);
-        tables.push({ name, columns: r.p.sheet.headers, rows: r.p.sheet.totalRows, source: r.p.source });
+        const base = setUp(name, { ...r.p.sheet, headers: duck.distinctNames(r.p.sheet.headers) }, duck.distinctNames);
+        await duck.insertTable(name, base.sheet);
+        tables.push({ ...base, file: r.p });
       } catch (e) {
         toast(`Could not register "${r.name.value}": ${msg(e)}`, 'error', 8000);
       }
     }
     for (const s of setups) {
+      if (!s.isIncluded()) continue;
       const spec = s.getSpec();
       try {
-        const sheet = resolveSource(s.def, spec);
         const name = duck.tableIdent(spec.name, used);
-        await duck.insertTable(name, sheet);
-        tables.push({ name, columns: sheet.headers, rows: sheet.totalRows, source: `table: ${s.def.name}` });
+        const kept = spec.columns.filter((c) => c.include);
+        const base = buildBase(name, pickColumns(s.def, spec), { types: typesOf(spec), quiet: spec.skipTypeDetection, from: kept.map((c) => c.source) });
+        await duck.insertTable(name, base.sheet);
+        tables.push({ ...base, file: sheetFromTable(s.def, spec.columns.filter((c) => !c.include).map((c) => c.source)) });
       } catch (e) {
         toast(`Could not register table "${spec.name}": ${msg(e)}`, 'error', 8000);
       }
@@ -175,11 +223,15 @@ function renderSetup(root: HTMLElement): void {
     pendingTables = [];
     pendingSheets = [];
     renderSetup(root);
+    await makeSaved();
+    renderWork(root);
     await renderSchema();
     renderEditor(root);
     // You are working now — the onboarding chrome gets out of the way.
     renderDropzone(root, false);
-    toast('Tables registered.', 'success', 3000);
+    const look = tables.reduce((n, t) => n + t.notes.length, 0);
+    if (look) toast(`Ready, but ${look} point${look === 1 ? ' needs' : 's need'} a look first. Open the table marked "to check" on the left.`, 'warning', 9000);
+    else toast('Tables registered.', 'success', 3000);
   });
 
   const children: (Node | string)[] = [
@@ -192,6 +244,7 @@ function renderSetup(root: HTMLElement): void {
           el('div', { class: 'col-row sheet-stage-row col-row-head' }, [
             el('span', {}, ['Include · source']),
             el('span', {}, ['Table name']),
+            el('span', {}, ['Header row']),
             el('span', {}, ['Size']),
           ]),
           ...sheetRows.map((r) => r.row),
@@ -202,6 +255,175 @@ function renderSetup(root: HTMLElement): void {
   if (setups.length) children.push(el('div', { class: 'setup-cards' }, setups.map((s) => s.el)));
   children.push(el('div', { class: 'config-bar' }, [registerBtn]));
   host.append(...children);
+}
+
+// ---- Saved queries ------------------------------------------------------------
+
+/** An Excel Table as a plain sheet under the file's own names, less some columns. */
+function sheetFromTable(def: TableDef, left: string[]): PendingSheet {
+  const spec = buildDefaultSpec(def);
+  const columns = spec.columns.map((c) => ({ ...c, name: c.source, include: !left.includes(c.source) }));
+  return { sheet: pickColumns(def, { ...spec, columns }), source: def.source?.fileName ?? def.name, defaultName: def.name, left };
+}
+
+/** Work out which waiting sheet is which table of the saved query in use. */
+function matchPending(): void {
+  unsure = [];
+  for (const p of pendingSheets) p.as = undefined;
+  if (!work) return;
+  const open = work.tables.filter((t) => !tables.some((x) => x.name === t.name));
+  // An Excel Table the query knows needs no setting up: the answers are saved.
+  const known = matchTables(pendingTables.map((def) => ({ sheet: sheetFromTable(def, []).sheet, label: def.name })), open).matches;
+  for (const m of known) pendingSheets.push(sheetFromTable(pendingTables[m.sheet], open.find((t) => t === m.setup)!.left));
+  pendingTables = pendingTables.filter((_, i) => !known.some((m) => m.sheet === i));
+
+  const found = matchTables(pendingSheets.map((p) => ({ sheet: p.sheet, label: p.defaultName })), open);
+  for (const m of found.matches) {
+    const p = pendingSheets[m.sheet];
+    p.as = m.setup.name;
+    // An Excel Table states its own header row, and has no other to choose.
+    if (!p.left) p.sheet = withHeader(p.sheet, m.header);
+  }
+  unsure = found.unsure;
+}
+
+/** A table built as the saved query had it, if it is one of that query's. */
+function setUp(name: string, raw: SheetData, distinct: (h: string[]) => string[]): Table {
+  const was = work?.tables.find((t) => t.name === name);
+  if (!was) return buildBase(name, raw, { keepNumbers: true });
+  const r = refit(was, raw.headers);
+  unsure.push(...r.notes.map((n) => `${name}: ${n}`));
+  const base = buildBase(name, { ...raw, headers: distinct(r.names) }, { keepNumbers: true, from: raw.headers, steps: r.steps, types: r.types });
+  return { ...base, notes: [...r.notes, ...base.notes], info: [...r.info, ...base.info] };
+}
+
+/** Make the saved query's own tables, once everything they read is here. */
+async function makeSaved(): Promise<void> {
+  const duck = await import('../core/duckdb');
+  for (const m of work?.made ?? []) {
+    const have = (n: string): boolean => tables.some((t) => t.name === n);
+    if (have(m.name) || !m.reads.every(have)) continue;
+    try {
+      const { sheet } = await duck.runQuery(m.sql);
+      const headers = duck.distinctNames(sheet.headers);
+      const r = refit(m, headers);
+      const base = buildBase(m.name, { ...sheet, headers: duck.distinctNames(r.names) }, { keepNumbers: true, from: headers, steps: r.steps, types: r.types });
+      await duck.insertTable(m.name, base.sheet);
+      tables.push({ ...base, notes: [...r.notes, ...base.notes], info: [...r.info, ...base.info], made: { sql: m.sql, reads: m.reads } });
+    } catch (e) {
+      unsure.push(`The table ${m.name} could not be made from its query: ${msg(e)}`);
+    }
+  }
+}
+
+function renderSaved(root: HTMLElement): void {
+  root.querySelector<HTMLElement>('#saved')!.replaceChildren(
+    ...savedList<SavedQuery>({
+      title: 'Saved queries',
+      what: 'query',
+      items: savedQueries.load(),
+      active: work?.name,
+      describe: (q) => `Uses ${q.tables.map((t) => t.name).join(', ')}`,
+      onUse: (q) => void adopt(root, q),
+      onDelete: (q) => {
+        savedQueries.remove(q.name);
+        if (q.name === work?.name) work = null;
+        renderSaved(root);
+        renderWork(root);
+      },
+    }),
+  );
+}
+
+/** Take up a saved query. Tables already here go back to be set up its way. */
+async function adopt(root: HTMLElement, q: SavedQuery | null): Promise<void> {
+  if (q) {
+    const loses = tables.length > 0 || sqlText.trim() !== '';
+    if (loses && !confirm(`Use "${q.name}"? It replaces the query, cleaning steps and checks you have here now. Your files stay.`)) return;
+    const duck = await import('../core/duckdb');
+    for (const t of tables) await duck.dropTable(t.name);
+    pendingSheets = [...tables.flatMap((t) => (t.file ? [{ ...t.file, as: undefined }] : [])), ...pendingSheets];
+    tables = [];
+    sqlText = q.sql;
+    controls = q.controls;
+    closeTableView();
+    root.querySelector<HTMLElement>('#result')!.innerHTML = '';
+  }
+  work = q;
+  reused = q !== null;
+  matchPending();
+  root.querySelector<HTMLElement>('#editor')!.innerHTML = '';
+  renderSaved(root);
+  renderWork(root);
+  renderDropzone(root, !tables.length);
+  renderSetup(root);
+  await renderSchema();
+  renderEditor(root);
+}
+
+/** What the saved query in use still needs, and what to check before running it. */
+function renderWork(root: HTMLElement): void {
+  const host = root.querySelector<HTMLElement>('#work')!;
+  host.innerHTML = '';
+  if (!work || !reused) return;
+  const q = work;
+  const needs = q.tables.filter((t) => !tables.some((x) => x.name === t.name));
+  const waiting = needs.filter((t) => !pendingSheets.some((p) => p.as === t.name));
+  const columns = (t: SavedQuery['tables'][number]): string => t.from.slice(0, 4).join(', ') + (t.from.length > 4 ? ` and ${t.from.length - 4} more` : '');
+  const fixed = controls.flatMap((c) => ('figure' in c.against ? [`${c.column} = ${c.against.figure.toLocaleString()}`] : []));
+  const lines = [
+    ...(waiting.length
+      ? ['Add the files for:', ...waiting.map((t) => `${t.name}, with columns ${columns(t)}`)]
+      : needs.length
+        ? ['The files match. Check the names below, then register.']
+        : [unsure.length ? 'The tables are ready, except for the points below.' : 'The tables are ready, with the saved cleaning steps applied. Run the query when you are.']),
+    ...unsure,
+    ...(fixed.length ? [`Your check ${fixed.join(' and ')} uses the figure you typed when you saved. If it has changed, add the new one under the result and remove the old one.`] : []),
+  ];
+  host.append(
+    el('div', { class: 'stage-expects', role: 'status' }, [
+      el('strong', {}, [`Using "${q.name}", saved ${savedOn(q)}`]),
+      ...lines.map((l) => el('div', {}, [l])),
+    ]),
+  );
+}
+
+async function saveWork(root: HTMLElement, field: HTMLInputElement, sql: string): Promise<void> {
+  const name = field.value.trim();
+  if (!name) {
+    toast('Give the query a name first.', 'warning');
+    return field.focus();
+  }
+  if (!sql.trim()) return toast('Write the query first.', 'warning');
+  // Saving without a table the query reads would drop how that table was cleaned.
+  const absent = [...(work?.tables ?? []), ...(work?.made ?? [])].map((t) => t.name).filter((n) => !tables.some((t) => t.name === n));
+  const needed = tablesInSql([sql, ...tables.map((t) => t.made?.sql ?? '')].join('\n'), absent);
+  if (needed.length) return toast(`Not saved. The query reads ${needed.join(', ')}, which is not loaded, so its cleaning steps would be lost. Add it first.`, 'warning', 9000);
+  if (name !== work?.name && savedQueries.load().some((q) => q.name === name) && !confirm(`Replace the saved query "${name}"?`)) return;
+  try {
+    // A table made with CREATE TABLE is known only to the engine.
+    const duck = await import('../core/duckdb');
+    const own = (await duck.describeTables()).map((t) => t.table).filter((t) => !tables.some((x) => x.name === t));
+    const lost = tablesInSql([sql, ...tables.map((t) => t.made?.sql ?? '')].join('\n'), own);
+    const q: SavedQuery = {
+      name,
+      savedAt: Date.now(),
+      sql,
+      tables: tables.filter((t) => !t.made).map((t) => ({ ...keepSetup(t), left: t.file?.left ?? [] })),
+      made: tables.flatMap((t) => (t.made ? [{ ...keepSetup(t), ...t.made }] : [])),
+      controls,
+    };
+    savedQueries.save(q);
+    work = q;
+    reused = false;
+    sqlText = sql;
+    renderSaved(root);
+    renderWork(root);
+    if (lost.length) toast(`"${name}" is saved, but it uses ${lost.join(', ')}, made with CREATE TABLE, which cannot be kept. Run that SELECT by itself and use Save as table, then save again.`, 'warning', 12000);
+    else toast(`"${name}" saved in this browser, with its cleaning steps and checks.`, 'success', 4500);
+  } catch (e) {
+    toast(msg(e), 'error', 8000);
+  }
 }
 
 async function renderSchema(): Promise<void> {
@@ -226,7 +448,7 @@ async function renderSchema(): Promise<void> {
   // should make by choosing it, not by leaving a checkbox as they found it.
   const copy = async (withRows: boolean, note: string): Promise<void> => {
     if (!schemas.length) {
-      await handOver(tables.map((t) => `Table "${t.name}": ${t.columns.join(', ')}`).join('\n'), note);
+      await handOver(tables.map((t) => `Table "${t.name}": ${t.sheet.headers.join(', ')}`).join('\n'), note);
       return;
     }
     const samples = withRows ? await duck.sampleRows(schemas.map((s) => s.table), AI_SAMPLE_ROWS) : undefined;
@@ -247,64 +469,127 @@ async function renderSchema(): Promise<void> {
     }
   };
 
-  const copyBtn = button('Copy schema for AI', () => void copy(
-    false,
-    'Copied: your table and column names, no data. Paste it into your AI assistant along with what you want.',
-  ), 'btn-ghost');
-  copyBtn.title = 'Table names, column names and column types only — no cell values leave this panel';
+  const listed: ListedTable[] = (schemas.length
+    ? schemas.map((x) => ({ name: x.table, rows: x.rows, columns: x.columns }))
+    : tables.map((t) => ({ name: t.name, rows: t.sheet.totalRows, columns: t.sheet.headers.map((h) => ({ name: h, type: '' })) }))
+  ).map((x) => ({ ...x, base: tables.find((t) => t.name === x.name) }));
+  host.append(
+    ...tableList(listed, { open: openColumns, onOpen: manage, onColumn: (c) => void (showColumn(c) || insertColumn(c)) }),
+    copyButtons([
+      {
+        label: 'Copy schema for AI',
+        title: 'Table names, column names and column types only — no cell values leave this panel',
+        run: () => void copy(false, 'Copied: your table and column names, no data. Paste it into your AI assistant along with what you want.'),
+      },
+      {
+        label: `Copy with first ${AI_SAMPLE_ROWS} rows`,
+        title: `Adds the first ${AI_SAMPLE_ROWS} rows of each table, so the assistant can see how dates, amounts and codes are actually written`,
+        run: () => void copy(true, `Copied, including the first ${AI_SAMPLE_ROWS} rows of each table — real data from your file. Check what you are pasting if the assistant is outside your firm.`),
+      },
+    ]),
+  );
+  markOpenTable();
+}
 
-  const copyRowsBtn = button(`Copy with first ${AI_SAMPLE_ROWS} rows`, () => void copy(
-    true,
-    `Copied, including the first ${AI_SAMPLE_ROWS} rows of each table — real data from your file. Check what you are pasting if the assistant is outside your firm.`,
-  ), 'btn-ghost');
-  copyRowsBtn.title = `Adds the first ${AI_SAMPLE_ROWS} rows of each table, so the assistant can see how dates, amounts and codes are actually written`;
+/** Tables whose column names are showing in the panel. */
+const openColumns = new Set<string>();
 
-  // The panel is already titled "Your data"; this says the one thing the title
-  // does not — that these names are what your SQL has to say.
-  const head = el('div', { class: 'schema-head' }, [
-    el('div', { class: 'panel-hint' }, ['Use these names in your SQL']),
-    el('div', { class: 'schema-copy' }, [copyBtn, copyRowsBtn]),
-  ]);
+/** Type a column's name into the query, quoted when SQL needs that. */
+function insertColumn(name: string): void {
+  const ta = document.querySelector<HTMLTextAreaElement>('#editor .sql-editor');
+  if (!ta) return;
+  ta.focus();
+  document.execCommand('insertText', false, /^[a-z_][a-z0-9_]*$/i.test(name) ? name : `"${name.replace(/"/g, '""')}"`);
+}
 
-  const list = el('div', { class: 'schema-detail' });
-  if (schemas.length) {
-    for (const s of schemas) {
-      list.append(
-        // Open by default — the schema is a live reference while writing SQL.
-        el('details', { class: 'schema-block', open: '' }, [
-          el('summary', {}, [
-            el('span', { class: 'schema-name' }, [s.table]),
-            el('span', { class: 'schema-meta' }, [` — ${s.rows.toLocaleString()} rows · ${s.columns.length} columns`]),
-          ]),
-          el('div', { class: 'schema-cols-list' },
-            s.columns.map((c) => el('div', { class: 'schema-col' }, [
-              el('span', { class: 'schema-col-name' }, [c.name]),
-              el('span', { class: 'schema-col-type' }, [c.type]),
-            ])),
-          ),
-        ]),
-      );
+function manage(name: string): void {
+  const root = document.querySelector<HTMLElement>('#manage')?.parentElement;
+  const table = tables.find((t) => t.name === name);
+  if (!root || !table) return;
+  const host = root.querySelector<HTMLElement>('#manage')!;
+  const refresh = async (): Promise<void> => {
+    staleResult(root);
+    renderWork(root);
+    await renderSchema();
+    renderDropzone(root, !tables.length);
+    if (!tables.length) renderEditor(root);
+  };
+  void import('../core/duckdb').then((duck) =>
+    openTableManager(host, table, {
+      keepNumbers: true,
+      from: 'query',
+      others: tables.filter((t) => t !== table),
+      columnNames: (asked) => duck.distinctNames(asked),
+      tableName: (asked) => (asked === name ? name : duck.tableIdent(asked, new Set(tables.map((t) => t.name).filter((n) => n !== name)))),
+      apply: async (next) => {
+        await duck.insertTable(next.name, next.sheet);
+        if (next.name !== name) await duck.dropTable(name);
+        tables[tables.indexOf(table)] = { ...next, made: table.made, file: table.file };
+        await remake(new Set([name, next.name]));
+        await refresh();
+        toast(`"${next.name}" updated. Run your query again.`, 'success', 5000);
+      },
+      remove: () => {
+        if (!confirm(`Remove "${name}"? Queries that use it will stop working until you add it again.`)) return;
+        void (async () => {
+          await duck.dropTable(name);
+          tables = tables.filter((t) => t !== table);
+          closeTableView();
+          await refresh();
+          toast(`"${name}" removed.`, 'info', 4000);
+        })();
+      },
+    }),
+  );
+}
+
+/** Make again every table built by a query from one that has just changed. */
+async function remake(changed: Set<string>): Promise<void> {
+  const duck = await import('../core/duckdb');
+  for (const [i, t] of tables.entries()) {
+    if (!t.made?.reads.some((r) => changed.has(r))) continue;
+    try {
+      const { sheet } = await duck.runQuery(t.made.sql);
+      const same = sheet.headers.join('\n') === t.from.join('\n');
+      const next = buildBase(t.name, { ...sheet, headers: same ? t.raw.headers : sheet.headers }, { keepNumbers: true, from: sheet.headers, ...(same && { steps: t.steps, types: t.types }) });
+      await duck.insertTable(t.name, next.sheet);
+      tables[i] = { ...next, made: t.made };
+    } catch (e) {
+      tables[i] = { ...t, notes: [`This table could not be made again after ${[...changed].join(' / ')} changed, so it holds the old rows: ${msg(e)}`] };
     }
-  } else {
-    for (const t of tables) {
-      list.append(
-        el('div', { class: 'schema-table' }, [
-          el('span', { class: 'schema-name' }, [t.name]),
-          el('span', { class: 'schema-meta' }, [` — ${t.rows.toLocaleString()} rows`]),
-        ]),
-      );
-    }
+    changed.add(t.name);
   }
-  host.append(head, list);
+}
+
+/** The tables a query reads, and the ones those were made from. */
+function tablesBehind(sql: string): Table[] {
+  const found = new Set<string>();
+  const add = (names: string[]): void => {
+    for (const n of names) {
+      if (found.has(n)) continue;
+      found.add(n);
+      add(tables.find((t) => t.name === n)?.made?.reads ?? []);
+    }
+  };
+  add(tablesInSql(sql, tables.map((t) => t.name)));
+  return tables.filter((t) => found.has(t.name));
+}
+
+function staleResult(root: HTMLElement): void {
+  const host = root.querySelector<HTMLElement>('#result')!;
+  if (!host.querySelector('.sheet-meta') || host.querySelector('.nb-stale')) return;
+  host.prepend(el('p', { class: 'nb-stale', role: 'status' }, ['Your data has changed since this ran. Run it again.']));
 }
 
 function renderEditor(root: HTMLElement): void {
   const host = root.querySelector<HTMLElement>('#editor')!;
+  const typed = host.querySelector<HTMLInputElement>('.query-name')?.value;
   host.innerHTML = '';
   if (!engineReady || !tables.length) return;
 
   const ta = el('textarea', { class: 'sql-editor', spellcheck: 'false', rows: '5' }) as HTMLTextAreaElement;
-  ta.value = `SELECT *\nFROM ${tables[0].name}\nLIMIT 100;`;
+  ta.value = sqlText || `SELECT *\nFROM ${tables[0].name}\nLIMIT 100;`;
+  ta.addEventListener('input', () => (sqlText = ta.value));
 
   const runBtn = button('Run query  (Ctrl/⌘+Enter)', () => run(root, ta.value));
   ta.addEventListener('keydown', (e) => {
@@ -314,10 +599,16 @@ function renderEditor(root: HTMLElement): void {
     }
   });
 
+  const name = el('input', { class: 'field-input query-name', placeholder: 'Monthly vendor totals', 'aria-label': 'Name for the saved query' });
+  name.value = typed ?? work?.name ?? '';
+  const saveBtn = button('Save query', () => void saveWork(root, name, ta.value), 'btn-ghost');
+  saveBtn.title = 'Keep the SQL, cleaning steps and checks, to run on next month\'s files';
+
   host.append(
     el('div', { class: 'file-list-head' }, ['SQL']),
     ta,
-    el('div', { class: 'config-bar' }, [runBtn]),
+    el('div', { class: 'config-bar' }, [runBtn, el('div', { class: 'save-table' }, [name, saveBtn])]),
+    el('p', { class: 'sheet-meta save-note' }, ['Save query keeps the SQL, cleaning steps and checks in this browser, for next month. No rows are kept, but anything you typed is, such as a vendor name.']),
   );
 }
 
@@ -329,19 +620,25 @@ async function run(root: HTMLElement, sql: string): Promise<void> {
   try {
     const duck = await import('../core/duckdb');
     const { sheet, elapsedMs } = await duck.runQuery(trimmed);
-    renderResult(resultHost, sheet, elapsedMs);
+    renderResult(root, trimmed, sheet, elapsedMs);
+    // CREATE, UPDATE and the like change what the panel describes.
+    if (/^\s*(?:create|drop|alter|insert|update|delete)\b/i.test(trimmed)) void renderSchema();
   } catch (e) {
     resultHost.innerHTML = '';
     resultHost.append(el('div', { class: 'sql-error' }, [`SQL error: ${msg(e)}`]));
   }
 }
 
-function renderResult(host: HTMLElement, sheet: SheetData, elapsedMs: number): void {
+function renderResult(root: HTMLElement, sql: string, sheet: SheetData, elapsedMs: number): void {
+  const host = root.querySelector<HTMLElement>('#result')!;
   host.innerHTML = '';
   const meta = el('div', { class: 'sheet-meta' }, [
     `${sheet.totalRows.toLocaleString()} row(s) · ${sheet.headers.length} column(s) · ${elapsedMs.toFixed(0)} ms` +
       (sheet.totalRows > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
   ]);
+  const bases = tablesBehind(sql);
+  const limit = limitOf(sql);
+  const checks = el('div');
 
   const dl = selectField('Download as', [
     { value: 'csv', label: 'CSV (.csv)' },
@@ -349,15 +646,62 @@ function renderResult(host: HTMLElement, sheet: SheetData, elapsedMs: number): v
     { value: 'json', label: 'JSON (.json)' },
   ], 'csv');
   const dlBtn = button('Download result', async () => {
-    const { blob, ext } = await serializeSheet(sheet, dl.select.value as ExportFormat);
-    downloadBlob(blob, `query_result.${ext}`);
-    toast(`Result downloaded (.${ext})`, 'success', 3000);
+    const old = host.querySelector('.nb-stale');
+    if (old && !confirm('Your data has changed since this ran. Download the old result anyway?')) return;
+    try {
+      await handOverFile(
+        checks,
+        {
+          inputs: [sheet],
+          results: [sheet],
+          totals: true,
+          sources: bases.filter((t) => !t.made).map((t) => t.raw),
+          tallies: tableTallies(bases),
+          findings: [{ label: 'Result', items: checkResult(sheet, bases, controls, limit) }],
+          steps: [
+            ...(work ? [`Used the saved query "${work.name}"`] : []),
+            ...tableSteps(bases),
+            ...bases.flatMap((t) => (t.made ? [`Table ${t.name} made by: ${t.made.sql}`] : [])),
+            `Query: ${sql}`,
+            ...(old ? ['Downloaded although the data changed after the query ran'] : []),
+          ],
+        },
+        await buildSheet(sheet, dl.select.value as ExportFormat, 'query_result'),
+      );
+    } catch (e) {
+      toast(`Could not build the file: ${msg(e)}`, 'error', 7000);
+    }
   });
 
-  host.append(meta, el('div', { class: 'config-bar' }, [dl.wrap, dlBtn]));
+  const keep = el('input', { class: 'field-input', placeholder: 'Name for a new table', 'aria-label': 'Name for a new table' });
+  const keepBtn = button('Save as table', async () => {
+    if (host.querySelector('.nb-stale')) return toast('Your data has changed since this ran. Run it again first.', 'warning', 5000);
+    const duck = await import('../core/duckdb');
+    if (!keep.value.trim()) {
+      toast('Type a name for the table first.', 'warning');
+      return keep.focus();
+    }
+    try {
+      // Including any the user made with CREATE TABLE, which this would replace.
+      const taken = (await duck.describeTables()).map((t) => t.table);
+      const name = duck.tableIdent(keep.value.trim(), new Set([...taken, ...tables.map((t) => t.name)]));
+      const base = buildBase(name, { ...sheet, headers: duck.distinctNames(sheet.headers) }, { keepNumbers: true });
+      await duck.insertTable(name, base.sheet);
+      tables.push({ ...base, made: { sql: sql.replace(/;\s*$/, ''), reads: tablesInSql(sql, tables.map((t) => t.name)) } });
+      keep.value = '';
+      await renderSchema();
+      renderDropzone(root, false);
+      toast(`"${name}" is ready to use in your next query. It is made again if you change the tables it reads.`, 'success', 6000);
+    } catch (e) {
+      toast(`Could not save the table: ${msg(e)}`, 'error', 7000);
+    }
+  }, 'btn-ghost');
+  keepBtn.title = 'Use this result as a table in your next query';
+
+  host.append(meta, el('div', { class: 'config-bar' }, [dl.wrap, dlBtn, el('div', { class: 'save-table' }, [keep, keepBtn])]), checks);
   if (sheet.rows.length) {
     const view: SheetData = sheet.rows.length > PREVIEW_ROWS ? { ...sheet, rows: sheet.rows.slice(0, PREVIEW_ROWS) } : sheet;
-    host.append(createDataGrid(view));
+    host.append(sanityBlock({ result: sheet, bases, controls, limit, onChange: (next) => (controls = next) }), createDataGrid(view, { formatted: true, sortable: true }));
   } else {
     host.append(el('div', { class: 'empty' }, ['Query returned no rows.']));
   }

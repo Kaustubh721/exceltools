@@ -11,8 +11,12 @@ const TYPES: { value: ColType; label: string }[] = [
   { value: 'text', label: 'Text' },
   { value: 'number', label: 'Number' },
   { value: 'date', label: 'Date' },
+  { value: 'dmy', label: 'Date, day first' },
+  { value: 'mdy', label: 'Date, month first' },
   { value: 'boolean', label: 'Boolean' },
 ];
+
+export const typeOptions = (): { value: ColType; label: string }[] => TYPES;
 
 export interface SourceSetup {
   el: HTMLElement;

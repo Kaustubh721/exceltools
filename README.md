@@ -6,8 +6,8 @@ user's machine. Deployable as static files, an offline zip, or an installable
 PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
-> security, performance, fidelity — only the real-PC pilot remains). Nine tools
-> live, plus native Excel Table import. 178 unit + 51 E2E tests in CI.
+> security, performance, fidelity — only the real-PC pilot remains). Eleven tools
+> live, plus native Excel Table import. 340 unit + 95 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -38,13 +38,23 @@ fails if any request leaves the origin ([`docs/SECURITY.md`](docs/SECURITY.md)).
 | **Convert** | A sheet **or a native Excel Table** → CSV / TSV / JSON / Markdown / HTML / XLSX |
 | **PDF tables** | Pull tables out of PDFs (bank statements, ERP prints, portal downloads) → merged into one sheet or one per table. Reads password-protected files; reports scanned pages instead of guessing at them |
 | **Merge** | Combine files — stack rows (aligned by column name) or keep each as a sheet |
-| **Split** | Break a sheet into many files → one `.zip`. Five modes: column value, row count, one file per sheet, a key derived from *part* of a value (text after a character, fixed-length prefix, or regex), or a custom value → file grouping |
-| **Compare** | Diff two sheets on a key column: added / removed / changed / unchanged |
+| **Split** | Break a sheet into many files → one `.zip`, or into many sheets of one workbook. Five modes: column value, row count, one file per sheet, a key derived from *part* of a value (text after a character, fixed-length prefix, or regex), or a custom value → file grouping |
+| **Compare** | Diff two sheets on one or more key columns: added / removed / changed / unchanged. Optional rounding allowance and loose matching of capitals and spaces. Every row of both files is counted once |
 | **Clean** | Trim, collapse spaces, fix case, numbers-from-text (Indian grouping, accounting negatives, ERP trailing minus, currency marks — unreadable figures are counted and shown), drop blank rows/cols |
 | **Dedupe** | Remove duplicate rows by chosen key columns, keeping first or last |
+| **Recipes** | Set up clean → stack → remove duplicates → split once, save it, and run it on next month's files. Warns when the columns have changed |
 | **Query (SQL)** | *(SQL engine)* Stage, rename and register sheets/tables, then run SQL — joins, filters, aggregation |
 | **Python notebook** | *(Python engine)* Notebook cells in the browser — pandas, matplotlib charts, `.ipynb` save/load, no Python install. Built for people who don't write Python: see below |
 | **Pivot** | *(SQL engine)* Group-by + aggregate summaries (Sum/Avg/Count/Min/Max) |
+
+Merge, Split, Clean, Dedupe, Recipes and Convert **keep the source formatting** when an
+`.xlsx` file goes out as Excel. Formulas become values. Details and limits:
+[`docs/FIDELITY.md`](docs/FIDELITY.md).
+
+Every tool finds the **header row**, even under report titles, and lets you change
+it. After a download from the light tools, a **Checks** panel reopens the file and
+shows that rows and totals agree with the input. It is on screen only and is never
+added to your files.
 
 ### Query workflow (built for non-engineers)
 
@@ -58,11 +68,39 @@ fails if any request leaves the origin ([`docs/SECURITY.md`](docs/SECURITY.md)).
    AI assistant with a request in plain English ("give me department totals"),
    paste the SQL it writes back into the editor, and run.
 4. **Copy with first 5 rows** is the same preamble plus a sample of each table.
-   Types alone don't say that a date arrives as `31-03-2025` or an amount as
-   text with a currency prefix — the rows do, and that is what the generated
+   Types alone don't say how an invoice number is built or what goes in a
+   status column — the rows do, and that is what the generated
    code otherwise trips over. It is a **separate button, not a default**,
    because it puts real cell values on the clipboard. Both buttons appear in
    Query and in the Python notebook.
+
+### Cleaning base tables and checking results (Query and the notebook)
+
+- **Select a table** on the left to open it over the work area. Each column has one line:
+  filled, blank and unique counts, minimum, maximum, total and most common value. Names
+  and types are changed in that line. A column read as another type in another table is
+  pointed out, because matching on it would fail.
+- **Health check**, in the same view: total and heading rows, repeated rows, references
+  used twice, gaps in number series, unexpected blanks, dates and figures out of line,
+  and one name spelt differently. Each finding shows its rows with the row number in the
+  file and the reason, to copy or download. It also says what was clear and what could
+  not be checked.
+- **Cleaning steps** are added there too: take out extra spaces, remove blank or
+  repeated rows, remove or keep rows by a rule, replace a value, fill blanks from the
+  row above, change to capitals. They run in order on a copy. Each step shows what it
+  did, including the amounts on any rows it removed.
+- **Sanity checks** sit under every table result. They compare its totals with the
+  base tables and point out a total that grew (a join repeated rows), rows that
+  matched nothing, and a `LIMIT` that cut the answer short. Add your own: *this
+  column should equal that table's total*, or a figure from the trial balance.
+- In Query, **Save query** keeps the SQL, cleaning steps, tables made by queries and your
+  checks, for next month's files. Files are recognised by their column names, in any
+  order and under title rows. A step whose column has gone is left out, and the app says
+  so. It is kept in this browser only.
+- In Query, **Save as table** keeps a result for the next query. It is made again when
+  a table it reads is changed.
+- Cleaning steps and your own checks are saved in the `.ipynb` file. The steps are
+  put back when you add a file with the same columns.
 
 ### Python notebook, for people who don't write Python
 
@@ -132,11 +170,19 @@ accountant can actually use it.
   however numeric they look, a `Month` of 1–12 is a period rather than a
   quantity, and money stays money. A name can only ever move a column *out* of
   arithmetic — the wrong guess in the other direction is a silently wrong total.
-  Ambiguous dates like `03/04/2025` are left as text rather than assigned a
-  reading that would move transactions between periods.
-- **Manage a table after it is loaded**: click **Manage** beside it to see the
-  first five rows, rename columns, change a type, or take the table back out.
-  Registration is no longer one-way.
+  Dates arrive as real dates and blanks as missing values. Text such as
+  `03/04/2025` is read in your region's order, as Excel does: day first in India.
+  Unlike Excel, one `04/15/2025` settles the whole column, so it is never half dates
+  and half text. The panel says which way a column was read, and *Date, day first*
+  or *Date, month first* changes it. `Yes` and `No` stay as written.
+- **Nothing goes blank in silence.** Every value is looked at before a type is
+  chosen. If a column of figures has an `N/A` in it, the *Your data* panel says so
+  and gives the value, and you decide.
+- **Run all starts from your files as loaded**, so running it twice gives the same
+  answer and a step cannot lean on code that is no longer there. A result whose
+  code or data has changed since it ran is marked, and Export asks before using it.
+- **Export is checked.** The workbook is opened again and its rows and totals are
+  compared with the notebook. The result is shown on screen.
 - **In memory** tab shows every table and value Python is holding; the column
   list filters when a table is wide.
 - Colour is semantic and always paired with text: a cell's left stripe is green
@@ -159,7 +205,7 @@ Match the engine to the tool — nothing heavy is paid for until it is used:
 
 | Tier | Tools | Engine | Loaded |
 |------|-------|--------|--------|
-| **Light** | convert, merge, split, clean, dedupe, compare | SheetJS (`xlsx`) | up front (small) |
+| **Light** | convert, merge, split, clean, dedupe, compare, recipes | SheetJS (`xlsx`) | up front (small) |
 | **PDF** | pdf tables | pdf.js (`pdfjs-dist`), worker bundled same-origin | lazily on first use, then cached offline |
 | **SQL engine** | query, pivot | DuckDB-WASM | lazily on first use, then cached offline |
 | **Python engine** | python notebook | Pyodide (Python 3.14 + pandas + matplotlib) | lazily on first use, then cached offline |
@@ -185,9 +231,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **178 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **340 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **51 E2E tests**
+  error translation, draft storage and syntax highlighting — and **95 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -202,9 +248,8 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
   with a severity, what was fixed, and what is still open.
 - **Approval pack for a reviewing partner and an IT administrator** —
   [`docs/SECURITY-APPROVAL.md`](docs/SECURITY-APPROVAL.md): plain-English risk
-  register, checks anyone can run in fifteen minutes without reading code, and a
-  disclosed open issue (the `xlsx` advisories, with the one command that closes
-  them).
+  register, checks anyone can run in fifteen minutes without reading code, and
+  what is still open.
 
 ## Develop
 
@@ -213,8 +258,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 111 unit tests (Vitest)
-npm run test:e2e   # 41 E2E tests (Playwright, against the production build)
+npm run test       # 340 unit tests (Vitest)
+npm run test:e2e   # 95 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```
@@ -238,11 +283,12 @@ Warm "register" theme. The shell is **exactly one viewport tall and never
 scrolls**: a slim app bar (brand, tool switcher, file context, status, privacy
 badge, help), a **Your data** panel on the left, and one working surface — each
 scrolling inside itself. Density follows viewport *height*, so a short laptop
-panel tightens up without anyone configuring it. The nine tools live behind the
+panel tightens up without anyone configuring it. The eleven tools live behind the
 switcher, which lists them all with descriptions; a Playwright test asserts that
-no tool pushes its first control below the fold at 1366×768. Typography pairs
-**Newsreader** (serif display), **Instrument Sans** (interface) and **Spline
-Sans Mono** (data/IDs); all three **self-hosted** (offline-safe, CSP-clean).
+no tool pushes its first control below the fold at 1366×768. Typography is
+**IBM Plex**: Serif for headings, Sans for the interface and tables, Mono for code.
+Its digits share one width, 1, l and I look different, and it has "₹". All are
+**self-hosted** (offline-safe, CSP-clean).
 Colour is semantic: green = primary action / trust, gold = the SQL-engine tier
 and review, amber = a column with blanks in it, red = error — always paired with
 text. Data grids auto-fit column widths and support drag-to-resize. Verified at

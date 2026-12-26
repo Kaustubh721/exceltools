@@ -26,7 +26,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       # Advisories against runtime dependencies are a release decision, not a
-      # surprise. Reported every run; see docs/SECURITY-PLAN.md for the open one.
+      # surprise. Reported every run; see docs/SECURITY-PLAN.md.
       - run: npm audit --omit=dev || true
         name: Report dependency advisories (informational)
 

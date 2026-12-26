@@ -130,6 +130,8 @@ export const dropXlsx = dropFile;
 
 /** Read the first N rendered grid rows as arrays of cell text. */
 export async function gridRows(page: Page, scope = '#result', limit = 10): Promise<string[][]> {
+  // Rows are drawn a frame after the grid appears, which a slow machine shows.
+  await page.locator(`${scope} .grid-row`).first().waitFor({ state: 'attached' });
   return page.locator(`${scope} .grid-row`).evaluateAll(
     (rows, n) =>
       rows

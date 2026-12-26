@@ -4,13 +4,22 @@
 // lossless ExcelTools JSON mime we read back, charts as image/png. Loading
 // accepts any nbformat-4 notebook and keeps whatever outputs it can read, so a
 // notebook written by real Jupyter still shows its charts and results here.
+import { readSetups, type TableSetup } from './prepare';
+import { readControls, type Control } from './sanity';
 import type { CellValue } from './types';
 
 export type NotebookCellKind = 'code' | 'markdown';
 
 /** One rendered result under a code cell. Mirrors the engine's CellOut. */
 export type NotebookOutput =
-  | { type: 'table'; headers: string[]; rows: CellValue[][] }
+  | {
+      type: 'table';
+      headers: string[];
+      rows: CellValue[][];
+      /** Set when `rows` is only the first part: a saved notebook or draft keeps
+       *  a limited number, and that part must not pass for the whole result. */
+      totalRows?: number;
+    }
   | { type: 'image'; png: string }
   | { type: 'text'; text: string };
 
@@ -29,6 +38,10 @@ export interface NotebookCell {
   sourceHidden?: boolean;
   /** Results folded away. Round-trips as nbformat's `collapsed`. */
   outputsHidden?: boolean;
+  /** What changed after the last run, so the results shown no longer follow. */
+  stale?: 'code' | 'data';
+  /** Sanity checks the user added to this step's results. */
+  controls?: Control[];
   /** Wall-clock time of the last run, in ms. Ours; Jupyter ignores it. */
   elapsedMs?: number;
 }
@@ -112,7 +125,7 @@ function outputToIpynb(o: NotebookOutput): IpynbOutput {
       data: {
         'text/html': asLines(tableHtml(o.headers, rows)),
         'text/plain': asLines(tableText(o.headers, rows)),
-        [TABLE_MIME]: JSON.stringify({ headers: o.headers, rows, totalRows: o.rows.length }),
+        [TABLE_MIME]: JSON.stringify({ headers: o.headers, rows, totalRows: o.totalRows ?? o.rows.length }),
       },
     };
   }
@@ -124,9 +137,10 @@ function outputFromIpynb(o: IpynbOutput): NotebookOutput | null {
   const custom = data[TABLE_MIME];
   if (typeof custom === 'string' || Array.isArray(custom)) {
     try {
-      const parsed = JSON.parse(asText(custom)) as { headers?: string[]; rows?: CellValue[][] };
+      const parsed = JSON.parse(asText(custom)) as { headers?: string[]; rows?: CellValue[][]; totalRows?: number };
       if (Array.isArray(parsed.headers) && Array.isArray(parsed.rows)) {
-        return { type: 'table', headers: parsed.headers, rows: parsed.rows };
+        const cut = typeof parsed.totalRows === 'number' && parsed.totalRows > parsed.rows.length;
+        return { type: 'table', headers: parsed.headers, rows: parsed.rows, ...(cut && { totalRows: parsed.totalRows }) };
       }
     } catch {
       /* fall through to the standard mimes */
@@ -138,7 +152,7 @@ function outputFromIpynb(o: IpynbOutput): NotebookOutput | null {
 }
 
 /** Serialize cells — sources, outputs and errors — to an nbformat-4 string. */
-export function toIpynb(cells: NotebookCell[], title?: string): string {
+export function toIpynb(cells: NotebookCell[], title?: string, tables: TableSetup[] = []): string {
   const nb = {
     nbformat: 4,
     nbformat_minor: 5,
@@ -150,6 +164,9 @@ export function toIpynb(cells: NotebookCell[], title?: string): string {
       // Jupyter carries unknown metadata through untouched.
       exceltools: {
         ...(title?.trim() ? { title: title.trim() } : {}),
+        // How each table was cleaned. Without it the code would run on
+        // uncleaned rows next time and give another answer.
+        ...(tables.length && { tables }),
         producedBy: producedBy(),
         savedAt: new Date().toISOString(),
       },
@@ -160,7 +177,9 @@ export function toIpynb(cells: NotebookCell[], title?: string): string {
       const metadata: Record<string, unknown> = {};
       if (c.sourceHidden) metadata.jupyter = { source_hidden: true };
       if (c.outputsHidden) metadata.collapsed = true;
-      if (c.elapsedMs !== undefined) metadata.exceltools = { elapsedMs: Math.round(c.elapsedMs) };
+      if (c.elapsedMs !== undefined || c.stale || c.controls?.length) {
+        metadata.exceltools = { ...(c.elapsedMs !== undefined && { elapsedMs: Math.round(c.elapsedMs) }), ...(c.stale && { stale: c.stale }), ...(c.controls?.length && { controls: c.controls }) };
+      }
       if (c.kind === 'markdown') return { cell_type: 'markdown', metadata, source: asLines(c.source) };
       const outputs: IpynbOutput[] = [];
       if (c.stdout) outputs.push({ output_type: 'stream', name: 'stdout', text: asLines(c.stdout) });
@@ -196,6 +215,15 @@ export function titleFromIpynb(json: string): string {
   }
 }
 
+/** How the tables were set up when this notebook was saved. */
+export function setupsFromIpynb(json: string): TableSetup[] {
+  try {
+    return readSetups((JSON.parse(json) as { metadata?: { exceltools?: { tables?: unknown } } }).metadata?.exceltools?.tables);
+  } catch {
+    return [];
+  }
+}
+
 /** Parse an .ipynb file into cells, keeping any outputs it can render. */
 export function fromIpynb(json: string): NotebookCell[] {
   const nb = JSON.parse(json) as { nbformat?: number; cells?: IpynbCell[] };
@@ -207,11 +235,14 @@ export function fromIpynb(json: string): NotebookCell[] {
       const meta = (c.metadata ?? {}) as {
         collapsed?: boolean;
         jupyter?: { source_hidden?: boolean };
-        exceltools?: { elapsedMs?: number };
+        exceltools?: { elapsedMs?: number; stale?: unknown; controls?: unknown };
       };
       if (meta.jupyter?.source_hidden) cell.sourceHidden = true;
       if (meta.collapsed) cell.outputsHidden = true;
       if (typeof meta.exceltools?.elapsedMs === 'number') cell.elapsedMs = meta.exceltools.elapsedMs;
+      if (meta.exceltools?.stale === 'code' || meta.exceltools?.stale === 'data') cell.stale = meta.exceltools.stale;
+      const controls = readControls(meta.exceltools?.controls);
+      if (controls.length) cell.controls = controls;
       if (cell.kind === 'markdown') return cell;
       if (typeof c.execution_count === 'number') cell.execCount = c.execution_count;
       const stdout: string[] = [];

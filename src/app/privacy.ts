@@ -69,7 +69,8 @@ export function renderPrivacy(content: HTMLElement): void {
     <div class="pv-grid">
       <div class="pv-commit"><b>✓ No upload.</b> Your files are never transmitted, to us or anyone.</div>
       <div class="pv-commit"><b>✓ No account.</b> We don't know who you are, and don't need to.</div>
-      <div class="pv-commit"><b>✓ No storage.</b> Close the tab and everything is gone.</div>
+      <div class="pv-commit"><b>✓ No files stored.</b> Close the tab and your files are gone. Only recipes and queries you
+        save, and the notebook's own draft, stay in this browser.</div>
       <div class="pv-commit"><b>✓ No tracking.</b> No analytics on your files, figures or clients.</div>
     </div>
 

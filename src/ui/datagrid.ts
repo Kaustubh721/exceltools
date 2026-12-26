@@ -5,6 +5,8 @@
 // user widths persist for the session per column-set so re-renders keep them.
 // Shared by every tool that shows tabular results.
 import { escapeHtml } from './controls';
+import { hintFromName, isMeasure } from '../core/coltype';
+import { showDate } from '../core/dates';
 import type { SheetData, CellValue } from '../core/types';
 
 const ROW_HEIGHT = 28; // px, must match CSS .grid-row height
@@ -12,8 +14,9 @@ const OVERSCAN = 6; // rows rendered beyond the viewport on each side
 const MIN_W = 40;
 const MAX_AUTO_W = 340; // initial auto-fit cap; drag/dblclick can exceed
 const MAX_FIT_W = 600; // dblclick full-content autofit cap
-const CHAR_PX = 7.8; // approx px per character at 14.5px body font
-const NUM_CHAR_PX = 9.1; // tabular figures are wider than the proportional average
+const CELL_FONT = '400 14px "IBM Plex Sans", system-ui, sans-serif'; // as in style.css
+const HEAD_FONT = '600 13px "IBM Plex Sans", system-ui, sans-serif';
+const PADDING = 26; // both sides of a cell, and its rule
 const SAMPLE = 50; // rows sampled for the initial auto-fit
 
 // Session-scoped width memory: same column set → same widths across re-renders
@@ -22,13 +25,12 @@ const savedWidths = new Map<string, number[]>();
 
 export interface DataGridOptions {
   /**
-   * Group digits and right-align numeric columns. Finance data is read as
-   * columns of figures — `1643552` left-aligned is not readable, and
-   * misaligned digits hide an order-of-magnitude error. Off by default so the
-   * conversion previews keep showing values exactly as stored; the notebook's
-   * result grids turn it on. Display only — exports use the raw values.
+   * For tables that are read: group digits (`1643552` is not readable), give
+   * amounts the same decimals so that they line up, and show dates as
+   * "01 Apr 2025". Convert alone leaves it off, since its question is what the file
+   * will hold. Display only — copies and exports use the raw values.
    */
-  formatNumbers?: boolean;
+  formatted?: boolean;
   /**
    * Click a column header to sort, click again to reverse, a third time to go
    * back to the original order. Everyone who has used a spreadsheet expects
@@ -36,6 +38,16 @@ export interface DataGridOptions {
    * conversion preview keeps showing the file in its own order.
    */
   sortable?: boolean;
+}
+
+/** Width in px of text as the grid draws it. Counting characters instead cut the
+ *  ends off references: ten digits are much wider than ten letters. */
+let ruler: CanvasRenderingContext2D | null = null;
+function widthOf(text: string, font: string): number {
+  ruler ??= document.createElement('canvas').getContext('2d');
+  if (!ruler) return text.length * 8.4;
+  ruler.font = font;
+  return ruler.measureText(text).width;
 }
 
 const isBlank = (v: CellValue): boolean => v === null || v === undefined || v === '';
@@ -52,8 +64,9 @@ export function createDataGrid(sheet: SheetData, opts: DataGridOptions = {}): HT
   const container = document.createElement('div');
   container.className = 'grid';
 
-  // A column counts as numeric only if every value in it is a number, so a
-  // reference column with the odd "N/A" is left alone.
+  // Numbers sit on the right in every grid, as in Excel, so one that is still text
+  // can be seen at once. A column counts as numeric only if every sampled value is a
+  // number, so a reference column with the odd "N/A" is left alone.
   const numericCols = sheet.headers.map((_, ci) => {
     let seen = false;
     for (let r = 0; r < Math.min(sheet.rows.length, SAMPLE); r++) {
@@ -64,26 +77,33 @@ export function createDataGrid(sheet: SheetData, opts: DataGridOptions = {}): HT
     }
     return seen;
   });
-  const isNumeric = (ci: number): boolean => !!opts.formatNumbers && numericCols[ci];
+  const hints = sheet.headers.map(hintFromName);
+  const column = function* (ci: number): Generator<CellValue> {
+    for (const r of sheet.rows) yield r[ci];
+  };
+  const grouped = hints.map((_, ci) => !!opts.formatted && numericCols[ci] && isMeasure(sheet.headers[ci], column(ci)));
+  // Every row, not a sample: one amount in paise anywhere sets the style for all.
+  const paise = grouped.map((g, ci) => g && hints[ci] === 'amount' && sheet.rows.some((r) => typeof r[ci] === 'number' && !Number.isInteger(r[ci])));
+  const dateCols = sheet.headers.map((_, ci) => {
+    if (!opts.formatted) return false;
+    const seen = sheet.rows.slice(0, SAMPLE).map((r) => r[ci]).filter((v) => !isBlank(v));
+    return seen.length > 0 && seen.every((v) => showDate(v) !== null);
+  });
+  const textOf = (v: CellValue, ci: number): string => {
+    if (v === null || v === undefined) return '';
+    if (grouped[ci] && typeof v === 'number' && Number.isFinite(v)) return paise[ci] ? withPaise(v) : groupDigits(v);
+    return (dateCols[ci] && showDate(v)) || String(v);
+  };
 
   // An escape, not a raw control byte, so the separator stays visible in review.
   const sig = sheet.headers.join('\u0001');
   const fitWidth = (ci: number, rowLimit: number, cap: number): number => {
-    // Headers render uppercase with letter-spacing → ~35% wider than body text.
-    let chars = Math.ceil(String(sheet.headers[ci]).length * 1.35) + 2;
+    // Room beside the name for the sort arrow and the resize handle.
+    let px = widthOf(String(sheet.headers[ci]), HEAD_FONT) + 16;
+    // Measure what is drawn: "16,43,552" is wider than 1643552.
     const n = Math.min(sheet.rows.length, rowLimit);
-    for (let r = 0; r < n; r++) {
-      const v = sheet.rows[r][ci];
-      // Measure what is actually drawn: a grouped figure is wider than its raw
-      // value, and sizing to the raw value truncates it to "16,435,…".
-      if (v !== null && v !== undefined) {
-        chars = Math.max(chars, (isNumeric(ci) && typeof v === 'number' ? groupDigits(v) : String(v)).length);
-      }
-    }
-    // Formatted figures render with tabular-nums, whose digits are wider than
-    // the proportional average CHAR_PX assumes — measure them at their own rate
-    // or the column clips the very numbers the grouping exists to make legible.
-    return Math.min(cap, Math.max(MIN_W, Math.round(chars * (isNumeric(ci) ? NUM_CHAR_PX : CHAR_PX)) + 26));
+    for (let r = 0; r < n && px < cap; r++) px = Math.max(px, widthOf(textOf(sheet.rows[r][ci], ci), CELL_FONT));
+    return Math.min(cap, Math.max(MIN_W, Math.ceil(px) + PADDING));
   };
 
   const remembered = savedWidths.get(sig);
@@ -111,10 +131,10 @@ export function createDataGrid(sheet: SheetData, opts: DataGridOptions = {}): HT
         .map((h, i) => {
           const active = opts.sortable && sortCol === i;
           const arrow = active ? `<span class="grid-sort" aria-hidden="true">${sortDir === 1 ? '▲' : '▼'}</span>` : '';
-          const hint = opts.sortable ? ' · click to sort' : '';
+          const hint = `${dateCols[i] ? ' · dates are held as 2025-04-01' : ''}${opts.sortable ? ' · click to sort' : ''}`;
           const aria = active ? ` aria-sort="${sortDir === 1 ? 'ascending' : 'descending'}"` : '';
           return (
-            `<div class="grid-cell${opts.sortable ? ' is-sortable' : ''}${active ? ' is-sorted' : ''}" data-col="${i}"` +
+            `<div class="grid-cell${numericCols[i] ? ' grid-num' : ''}${opts.sortable ? ' is-sortable' : ''}${active ? ' is-sorted' : ''}" data-col="${i}"` +
             ` title="${escapeHtml(h)}${hint}"${aria}>${escapeHtml(h)}${arrow}` +
             `<span class="grid-resize" data-col="${i}" title="Drag to resize · double-click to fit"><span class="grid-resize-bar"></span></span></div>`
           );
@@ -162,7 +182,7 @@ export function createDataGrid(sheet: SheetData, opts: DataGridOptions = {}): HT
         `<div class="grid-row" style="top:${i * ROW_HEIGHT}px;grid-template-columns:${t}">` +
         `<div class="grid-cell grid-rownum">${i + 1}</div>` +
         rowAt(i)
-          .map((c, ci) => `<div class="grid-cell${isNumeric(ci) ? ' grid-num' : ''}">${fmt(c, isNumeric(ci))}</div>`)
+          .map((c, ci) => `<div class="grid-cell${numericCols[ci] ? ' grid-num' : ''}">${escapeHtml(textOf(c, ci))}</div>`)
           .join('') +
         `</div>`;
     }
@@ -298,9 +318,11 @@ export function groupDigits(n: number): string {
   return m[1] + grouped + frac;
 }
 
-function fmt(c: CellValue, numeric = false): string {
-  if (c === null || c === undefined) return '';
-  if (numeric && typeof c === 'number' && Number.isFinite(c)) return escapeHtml(groupDigits(c));
-  return escapeHtml(String(c));
+/** Two decimals at least: 500 above 1,000.25 reads as 500.00. */
+export function withPaise(n: number): string {
+  const s = groupDigits(n);
+  if (/[eINa]/.test(s)) return s;
+  const places = /\.(\d+)$/.exec(s)?.[1].length ?? 0;
+  return places >= 2 ? s : `${s}${places ? '' : '.'}${'0'.repeat(2 - places)}`;
 }
 

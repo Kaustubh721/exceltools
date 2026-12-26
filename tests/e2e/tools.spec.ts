@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { unzipSync } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import { xlsxBase64, xlsxSheets, dropXlsx, gridRows } from './helpers';
+import { styledXlsx } from '../fixtures/styled';
 
 const JAN = xlsxBase64([['ID', 'Name', 'Amount'], [1, 'Alice', 100], [2, 'Bob', 200]]);
 const FEB = xlsxBase64([['ID', 'Name', 'Amount'], [3, 'Carol', 300], [4, 'Dave', 400]]);
@@ -33,7 +34,7 @@ async function readDownload(dl: import('@playwright/test').Download): Promise<Bu
 // anything. Regression guard — chrome creeps back one block at a time.
 test('every tool fits the screen on a 1366x768 laptop', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 648 });
-  for (const id of ['', 'convert', 'pdf', 'merge', 'split', 'compare', 'clean', 'dedupe', 'query', 'pivot', 'python']) {
+  for (const id of ['', 'convert', 'pdf', 'merge', 'split', 'compare', 'clean', 'dedupe', 'recipe', 'query', 'pivot', 'python']) {
     await page.goto(id ? `/#/tool/${id}` : '/#/');
     await page.waitForSelector('.app-shell');
     const m = await page.evaluate(() => ({
@@ -52,7 +53,7 @@ test('the tool switcher lists every tool with its description', async ({ page })
   await expect(page.locator('#switchmenu')).toBeHidden();
   await page.click('#switch');
   const items = page.locator('#switchmenu .switch-item');
-  await expect(items).toHaveCount(10);
+  await expect(items).toHaveCount(11);
   await expect(page.locator('#switchmenu .switch-item[data-id="python"] .switch-blurb')).toContainText('pandas');
   await expect(page.locator('#switchmenu .switch-item.active')).toContainText('Convert');
   await page.keyboard.press('Escape');
@@ -74,7 +75,7 @@ test('Convert: an HTML export cannot carry markup out of a cell', async ({ page 
   await page.goto('/#/tool/convert');
   await dropXlsx(page, '.dropzone', 'hostile.xlsx', HOSTILE);
   await page.waitForSelector('#content .config-bar');
-  await page.selectOption('#content .config-bar select >> nth=1', 'html');
+  await page.selectOption('#content .config-bar select >> nth=-1', 'html');
   const [dl] = await Promise.all([
     page.waitForEvent('download'),
     page.click('#content button:has-text("Convert & download")'),
@@ -113,7 +114,7 @@ test('Convert: xlsx → JSON', async ({ page }) => {
   await page.goto('/#/tool/convert');
   await dropXlsx(page, '.dropzone', 'jan.xlsx', JAN);
   await page.waitForSelector('.config-bar');
-  await page.selectOption('.config-bar select >> nth=1', 'json');
+  await page.selectOption('.config-bar select >> nth=-1', 'json');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Convert & download")')]);
   const json = JSON.parse((await readDownload(dl)).toString('utf8'));
   expect(json).toHaveLength(2);
@@ -136,7 +137,7 @@ test('Split: by column value → zip of parts', async ({ page }) => {
   await page.goto('/#/tool/split');
   await dropXlsx(page, '.dropzone', 'staff.xlsx', STAFF);
   await page.waitForSelector('.config-bar');
-  await page.selectOption('.mode-host select', '1'); // Dept
+  await page.selectOption('.mode-host select', 'Dept');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download")')]);
   const files = Object.keys(unzipSync(new Uint8Array(await readDownload(dl))));
   expect(files.sort()).toEqual(['Fin.xlsx', 'IT.xlsx', 'Ops.xlsx']);
@@ -177,7 +178,7 @@ test('Split: custom grouping sends chosen values to a shared file', async ({ pag
   await dropXlsx(page, '.dropzone', 'staff.xlsx', STAFF);
   await page.waitForSelector('.config-bar');
   await page.check('input[name="split-mode"][value="group"]');
-  await page.selectOption('.mode-host select >> nth=0', '1'); // Dept
+  await page.selectOption('.mode-host select >> nth=0', 'Dept');
   await page.waitForSelector('.group-row');
   // Values are listed commonest first, ties alphabetical: Fin, IT, Ops.
   const boxes = page.locator('.group-row .field-input');
@@ -249,9 +250,9 @@ test('Query: SQL GROUP BY on DuckDB', async ({ page }) => {
   await page.waitForSelector('#result .grid-row');
   const rows = await gridRows(page);
   expect(rows).toEqual([
-    ['1', 'Fin', '1650'],
-    ['2', 'IT', '1550'],
-    ['3', 'Ops', '1450'],
+    ['1', 'Fin', '1,650'],
+    ['2', 'IT', '1,550'],
+    ['3', 'Ops', '1,450'],
   ]);
 });
 
@@ -263,7 +264,7 @@ test('Query: rename a staged sheet and read the schema panel', async ({ page }) 
   await page.click('button:has-text("Register")');
   await page.waitForSelector('.schema-block', { timeout: 60_000 });
   // Renamed table appears in the schema reference with real DuckDB types.
-  await page.locator('.schema-block summary:has-text("payroll")').click();
+  await expect(page.locator('.schema-block summary')).toContainText('payroll');
   const types = await page.locator('.schema-col-type').allTextContents();
   expect(types.length).toBeGreaterThan(0);
   expect(types.join(' ')).toMatch(/BIGINT|DOUBLE|VARCHAR/);
@@ -309,13 +310,94 @@ test('Pivot: group-by aggregate on DuckDB', async ({ page }) => {
   await dropXlsx(page, '.dropzone', 'staff.xlsx', STAFF);
   await page.waitForSelector('.checkbox-list', { timeout: 60_000 });
   await page.locator('.checkbox-list input').nth(1).check(); // Dept
-  await page.selectOption('#config .config-bar select >> nth=0', 'Amt');
+  await page.locator('#config .config-bar .field', { hasText: 'Value column' }).locator('select').selectOption('Amt');
   await page.click('button:has-text("Build pivot")');
   await page.waitForSelector('#result .grid-row');
   const rows = await gridRows(page);
   expect(rows).toEqual([
-    ['1', 'Fin', '1650'],
-    ['2', 'IT', '1550'],
-    ['3', 'Ops', '1450'],
+    ['1', 'Fin', '1,650'],
+    ['2', 'IT', '1,550'],
+    ['3', 'Ops', '1,450'],
   ]);
+});
+
+// Formatting survives the whole path: drop, worker parse, re-read, download.
+const styledB64 = () => Buffer.from(styledXlsx()).toString('base64');
+const part = (zip: Uint8Array, path: string) => new TextDecoder().decode(unzipSync(zip)[path]);
+
+test('Split: each file keeps the source formatting', async ({ page }) => {
+  await page.goto('/#/tool/split');
+  await dropXlsx(page, '.dropzone', 'dump.xlsx', styledB64());
+  await page.waitForSelector('.config-bar');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download")')]);
+  const files = unzipSync(new Uint8Array(await readDownload(dl)));
+  expect(Object.keys(files).sort()).toEqual(['Acme.xlsx', 'Beta.xlsx']);
+  expect(part(files['Beta.xlsx'], 'xl/styles.xml')).toContain('dd-mmm-yyyy');
+  expect(part(files['Beta.xlsx'], 'xl/worksheets/sheet1.xml')).toContain('<c r="B2" s="2">');
+  expect(part(files['Beta.xlsx'], 'xl/sharedStrings.xml')).not.toContain('Acme');
+});
+
+for (const mode of ['stack', 'sheets']) {
+  test(`Merge (${mode}): keeps the source formatting`, async ({ page }) => {
+    await page.goto('/#/tool/merge');
+    await dropXlsx(page, '.dropzone', 'jan.xlsx', styledB64());
+    await dropXlsx(page, '.dropzone', 'feb.xlsx', styledB64());
+    await expect(page.locator('.file-row')).toHaveCount(2);
+    await page.check(`input[name="merge-mode"][value="${mode}"]`);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Merge & download")')]);
+    const zip = new Uint8Array(await readDownload(dl));
+    expect(part(zip, 'xl/styles.xml')).toContain('dd-mmm-yyyy');
+    expect(XLSX.read(zip).SheetNames).toEqual(mode === 'stack' ? ['Merged'] : ['jan', 'feb']);
+  });
+}
+
+test('Split: into sheets of one workbook, formatting kept', async ({ page }) => {
+  await page.goto('/#/tool/split');
+  await dropXlsx(page, '.dropzone', 'dump.xlsx', styledB64());
+  await page.waitForSelector('.config-bar');
+  await page.locator('.config-bar select').last().selectOption('sheets');
+  await expect(page.locator('.sheet-meta')).toContainText('2 sheets in one workbook');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download workbook")')]);
+  expect(dl.suggestedFilename()).toBe('dump_split.xlsx');
+  const zip = new Uint8Array(await readDownload(dl));
+  expect(part(zip, 'xl/styles.xml')).toContain('dd-mmm-yyyy');
+  const wb = XLSX.read(zip);
+  expect(wb.SheetNames).toEqual(['Acme', 'Beta']);
+  expect(XLSX.utils.sheet_to_json(wb.Sheets.Beta, { header: 1 })).toEqual([['Vendor', 'Date', 'Amount'], ['Beta', 45659, 200], ['Beta', 45661, 400]]);
+  // Tabs into tabs is not a split: the option steps aside.
+  await page.check('input[name="split-mode"][value="sheet"]');
+  await expect(page.locator('.config-bar select').last()).toHaveValue('xlsx');
+  await expect(page.locator('button:has-text("Split & download .zip")')).toBeVisible();
+});
+
+test('Split: a CSV can go into sheets too', async ({ page }) => {
+  await page.goto('/#/tool/split');
+  await dropXlsx(page, '.dropzone', 'x.csv', Buffer.from('Dept,Amt\nHR,1\nIT,2\nHR,3').toString('base64'));
+  await page.waitForSelector('.config-bar');
+  await page.locator('.config-bar select').last().selectOption('sheets');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download workbook")')]);
+  expect(XLSX.read(await readDownload(dl)).SheetNames).toEqual(['HR', 'IT']);
+});
+
+test('GSTR-2B: headings in two rows give one set of names, in the app and in the merged file', async ({ page }) => {
+  const gstr = (inv: string) =>
+    xlsxBase64([
+      ['Goods and Services Tax - GSTR-2B', null, null, null, null, null],
+      ['GSTIN of supplier', 'Invoice Details', null, 'Taxable Value', 'Tax Amount', null],
+      [null, 'Invoice number', 'Invoice Date', null, 'Central Tax', 'State Tax'],
+      ['27AABCI1000Q1Z5', inv, '01/04/2025', 1000, 90, 90],
+      ['27AABCI1001Q1Z5', `${inv}B`, '02/04/2025', 2000.5, 180, 180],
+    ]);
+  await page.goto('/#/tool/merge');
+  await dropXlsx(page, '.dropzone', 'april.xlsx', gstr('A1'));
+  await dropXlsx(page, '.dropzone', 'may.xlsx', gstr('M1'));
+  await expect(page.locator('.file-row')).toHaveCount(2);
+  await expect(page.locator('.grid-header .grid-cell')).toHaveText(['#', 'Source', 'GSTIN of supplier', 'Invoice number', 'Invoice Date', 'Taxable Value', 'Central Tax', 'State Tax']);
+  expect((await gridRows(page, '#content')).map((r) => r[5])).toEqual(['1,000.00', '2,000.50', '1,000.00', '2,000.50']);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Merge & download")')]);
+  const book = XLSX.read(await readFile((await file.path())!));
+  const out = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]], { header: 1 });
+  expect(out[0]).toEqual(['Source', 'GSTIN of supplier', 'Invoice number', 'Invoice Date', 'Taxable Value', 'Central Tax', 'State Tax']);
+  expect(out).toHaveLength(5);
+  expect(out[2][4]).toBe(2000.5);
 });

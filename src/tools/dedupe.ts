@@ -4,10 +4,13 @@
 import { createDropzone } from '../ui/dropzone';
 import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
+import { noticeIfPlain } from '../ui/formatnotice';
 import { el, button, selectField, radioGroup, checkboxList } from '../ui/controls';
-import { parseFile, serializeSheet } from '../core/parser';
-import { downloadBlob, withExtension } from '../core/fileio';
-import { dedupeByKeys, type DedupeResult } from '../core/transform';
+import { parseFile } from '../core/parser';
+import { headerField } from '../ui/headerpick';
+import { buildSheet } from '../ui/deliver';
+import { handOver } from '../ui/checks';
+import { columnLabels, dedupeByKeys, type DedupeResult } from '../core/transform';
 import type { Workbook, SheetData, ExportFormat } from '../core/types';
 
 const PREVIEW_ROWS = 3000;
@@ -19,6 +22,7 @@ const FORMATS = [
 
 let wb: Workbook | null = null;
 let fileName = 'data';
+let sheetIdx = 0;
 let keep: 'first' | 'last' = 'first';
 
 export function mountDedupe(root: HTMLElement): void {
@@ -35,6 +39,7 @@ export function mountDedupe(root: HTMLElement): void {
         fileName = file.name;
         try {
           wb = await parseFile(file);
+          sheetIdx = 0;
           renderConfig(root);
         } catch (e) {
           toast(`Could not parse "${file.name}": ${msg(e)}`, 'error', 8000);
@@ -47,25 +52,27 @@ export function mountDedupe(root: HTMLElement): void {
 function renderConfig(root: HTMLElement): void {
   const host = root.querySelector<HTMLElement>('#config')!;
   host.innerHTML = '';
+  root.querySelector<HTMLElement>('#result')!.innerHTML = '';
   if (!wb) return;
+  const { sheets } = wb;
+  const sheet = sheets[sheetIdx];
 
   const { wrap: sheetWrap, select: sheetSel } = selectField(
     'Sheet',
-    wb.sheets.map((s, i) => ({ value: String(i), label: `${s.name} (${s.totalRows} rows)` })),
-    '0',
+    sheets.map((s, i) => ({ value: String(i), label: `${s.name} (${s.totalRows} rows)` })),
+    String(sheetIdx),
   );
+  sheetSel.addEventListener('change', () => {
+    sheetIdx = Number(sheetSel.value);
+    renderConfig(root);
+  });
+  const headWrap = headerField(sheet, (s) => {
+    sheets[sheetIdx] = s;
+    renderConfig(root);
+  });
 
-  const keysHost = el('div', { class: 'keys-host' });
-  let getKeys: () => number[] = () => [];
-  const rebuildKeys = () => {
-    const sheet = wb!.sheets[Number(sheetSel.value)];
-    const cl = checkboxList('Duplicate key columns', sheet.headers);
-    keysHost.innerHTML = '';
-    keysHost.append(cl.wrap);
-    getKeys = cl.getChecked;
-  };
-  sheetSel.addEventListener('change', rebuildKeys);
-  rebuildKeys();
+  const labels = columnLabels(sheet.headers);
+  const { wrap: keysWrap, getChecked: getKeys } = checkboxList('Duplicate key columns', labels);
 
   const keepCtrl = radioGroup(
     'dedupe-keep',
@@ -80,9 +87,9 @@ function renderConfig(root: HTMLElement): void {
   const { wrap: fmtWrap, select: fmtSel } = selectField('Download as', FORMATS, 'xlsx');
 
   const run = button('Remove duplicates', () => {
-    const sheet = wb!.sheets[Number(sheetSel.value)];
-    const result = dedupeByKeys(sheet, getKeys(), keep);
-    renderResult(root, result, fmtSel.value as ExportFormat);
+    const keys = getKeys();
+    const by = keys.length ? keys.map((k) => labels[k]).join(' + ') : 'whole row';
+    renderResult(root, sheet, dedupeByKeys(sheet, keys, keep), fmtSel.value as ExportFormat, `Removed duplicates by ${by}, keeping the ${keep}`);
   });
 
   host.append(
@@ -90,13 +97,13 @@ function renderConfig(root: HTMLElement): void {
       el('span', { class: 'wb-name' }, [fileName]),
       button('Open another', () => mountDedupe(root), 'btn-ghost'),
     ]),
-    el('div', { class: 'config-bar' }, [sheetWrap]),
-    el('div', { class: 'options-panel' }, [keysHost, keepCtrl]),
+    el('div', { class: 'config-bar' }, [sheetWrap, headWrap]),
+    el('div', { class: 'options-panel' }, [keysWrap, keepCtrl]),
     el('div', { class: 'config-bar' }, [fmtWrap, run]),
   );
 }
 
-function renderResult(root: HTMLElement, result: DedupeResult, format: ExportFormat): void {
+function renderResult(root: HTMLElement, input: SheetData, result: DedupeResult, format: ExportFormat, step: string): void {
   const host = root.querySelector<HTMLElement>('#result')!;
   host.innerHTML = '';
 
@@ -112,11 +119,22 @@ function renderResult(root: HTMLElement, result: DedupeResult, format: ExportFor
   );
 
   const dlBtn = button('Download result', async () => {
-    const { blob, ext } = await serializeSheet(result.sheet, format);
-    downloadBlob(blob, withExtension(fileName, `deduped.${ext}`));
-    toast(`Deduped file downloaded (.${ext})`, 'success', 3000);
+    try {
+      const out = await buildSheet(result.sheet, format, `${fileName.replace(/\.[^.]+$/, '')}.deduped`);
+      if (format === 'xlsx') noticeIfPlain([{ fileName, sheet: result.sheet }]);
+      toast(`Deduped file downloaded → ${out.name}`, 'success', 3000);
+      await handOver(checks, {
+        inputs: [input],
+        results: [result.sheet],
+        removed: [{ label: 'Removed as duplicates', count: result.removed, rows: { headers: input.headers, rows: result.removedRows } }],
+        steps: [step],
+      }, out);
+    } catch (e) {
+      toast(`Download failed: ${msg(e)}`, 'error', 8000);
+    }
   });
-  host.append(el('div', { class: 'config-bar' }, [dlBtn]));
+  const checks = el('div');
+  host.append(el('div', { class: 'config-bar' }, [dlBtn]), checks);
 
   const view: SheetData = { ...result.sheet, rows: result.sheet.rows.slice(0, PREVIEW_ROWS) };
   host.append(
@@ -125,7 +143,7 @@ function renderResult(root: HTMLElement, result: DedupeResult, format: ExportFor
         (result.sheet.totalRows > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
     ]),
   );
-  if (view.rows.length) host.append(createDataGrid(view));
+  if (view.rows.length) host.append(createDataGrid(view, { formatted: true }));
 
   toast(`Removed ${result.removed.toLocaleString()} duplicate row(s).`, result.removed ? 'success' : 'info', 4000);
 }

@@ -312,10 +312,10 @@ function renderPreview(root: HTMLElement): void {
       `Preview — ${merged.headers.length} columns · ${merged.totalRows.toLocaleString()} rows` +
         (merged.totalRows > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
     ]));
-    host.append(createDataGrid(limit(merged)));
+    host.append(createDataGrid(limit(merged), { formatted: true }));
   } else {
     host.append(el('div', { class: 'sheet-meta' }, [`Will produce ${picked.length} table(s).`]));
-    host.append(createDataGrid(limit(toSheet(picked[0].table, picked[0].label))));
+    host.append(createDataGrid(limit(toSheet(picked[0].table, picked[0].label)), { formatted: true }));
   }
 }
 

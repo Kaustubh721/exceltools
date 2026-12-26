@@ -1,39 +1,71 @@
 # Format Fidelity (Phase 5.4)
 
-What survives a round-trip through ExcelTools, and what does not. The suite is a
-**data** toolkit — it works with cell values, not full Excel documents.
+What survives a round-trip through ExcelTools, and what does not.
 
-## Preserved
+**Split, Merge, Clean, Dedupe, Recipes and Convert (to Excel)** keep the formatting of
+`.xlsx` and `.xlsm` files. They copy the original cells out of the source file
+(`src/core/styled.ts`). **Compare, Query, Pivot, Python and PDF tables** build
+new reports, so their output is plain values.
 
-- Cell **values** (text, numbers, booleans, dates as read).
-- Sheet and column structure; multiple sheets when the target format supports
-  them (`.xlsx`).
-- Row order.
+## Preserved everywhere
+
+- Cell **values** (text, numbers, booleans, dates) and row order.
 - **Native Excel Tables (ListObjects)** on *read*: their name, exact range and
-  declared column names are extracted (Query and Convert), so a table embedded
-  among titles/junk cells imports cleanly. Table *styling* and structured
-  references are not carried into outputs.
+  declared column names (Query and Convert).
+
+## Preserved in formatted `.xlsx` output
+
+- Fonts, fills, borders, alignment, number and date formats, part-bold text
+  inside a cell, theme colours.
+- Column widths, row heights, hidden columns, frozen panes, gridlines, zoom,
+  tab colour, page setup, headers and footers.
+- Merged cells, when every row of the merge lands in the same output.
+- Conditional formatting, re-aimed at the rows' new positions. A rule is left
+  out if it refers to another sheet or to a row that is no longer there.
+- Filter buttons and native Excel Table styling, resized to the output.
+
+When rows are stacked from several files, each row keeps the look of its own
+file. Column widths, frozen panes and page setup come from the first file.
+
+## Dates, figures and codes
+
+- An Excel date is carried through the app as `2025-04-01`, or
+  `2025-04-01 18:30:00` with a time. It is written back to Excel as a real date.
+  Text formats and file names use the same form, so day and month cannot be
+  confused.
+- In a CSV or TSV, a date is kept exactly as it was typed. `03-04-2025` could be
+  April or March, so the app does not choose.
+- A CSV value becomes a number only when nothing is lost. `00123` stays a code,
+  and a number of 16 digits or more stays text.
+
+## Title rows
+
+Rows above the header, such as a company name, are not data. The app looks for
+the header row and the user can change it. Split, Clean and Dedupe keep the title
+rows in formatted output. Stacked files (Merge, Recipes) start at the header.
 
 ## Not preserved (known limits)
 
-| Thing | Behaviour | Where it matters |
-| --- | --- | --- |
-| **Formulas** | Read as their last-computed value, not the formula. | Convert, Merge, Split, Clean, Dedupe |
-| **Cell formatting** | Fonts, colours, number formats, conditional formatting are dropped. | All tools |
-| **Merged cells** | Flattened; value lands in the top-left, others blank. | All tools |
-| **Multiple sheets → CSV/TSV/JSON/MD/HTML** | These formats hold one sheet; only the selected sheet is written. | Convert |
-| **Charts, images, pivot caches, macros** | Not read or written. | All tools |
-| **Number-as-text nuance** | Clean's "numbers from text" coerces `"1,000"`→`1000` only on explicit opt-in. | Clean |
+| Thing | Behaviour |
+| --- | --- |
+| **Formulas** | Written as their last-computed value. Their references would point at rows that have moved or gone to another file. |
+| **`.xls`, `.xlsb`, `.ods` input** | Values only, and the app says so. Save as `.xlsx` first. |
+| **CSV/TSV/JSON/MD/HTML output** | These formats cannot hold formatting, or more than one sheet. |
+| **Convert from an Excel Table** | Plain, because its columns are renamed and retyped on the way. |
+| **Comments, hyperlink targets, drop-down lists, sheet protection** | Dropped. |
+| **Charts, images, pivot tables, macros, defined names** | Not read or written. |
+| **Active filter criteria** | Removed when rows are filtered out or stacked, and the rows they hid are shown. Kept when a whole sheet is copied. |
+
+## Privacy of split files
+
+A split file is often sent to the party it is about. Output files are therefore
+built from scratch and hold only the text their own cells use. Nothing from the
+other parts is left behind in the package. A unit test checks this.
 
 ## Surfaced in the app
 
 The Convert tool carries an in-app note (via `helpNote`): *"Text formats keep
 values only — formulas, cell formatting and extra sheets are not preserved."*
 
-## Why this is acceptable
-
-The product is positioned as convert / merge / split / clean / compare / query —
-value-level operations. Preserving full Excel document fidelity (styles, formulas,
-drawing layer) is out of scope and would require a much heavier engine. For a
-tools suite, values-first is the right trade; this document makes the boundary
-explicit so users are not surprised.
+A notice appears when an input's formatting could not be read (for example an
+old `.xls` file).

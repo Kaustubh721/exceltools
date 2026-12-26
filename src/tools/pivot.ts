@@ -5,6 +5,7 @@ import { createDropzone } from '../ui/dropzone';
 import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
 import { el, button, selectField, checkboxList, escapeHtml } from '../ui/controls';
+import { headerField } from '../ui/headerpick';
 import { parseFile, serializeSheet } from '../core/parser';
 import { downloadBlob } from '../core/fileio';
 import type { SheetData, ExportFormat } from '../core/types';
@@ -21,6 +22,8 @@ const AGGS = [
 
 let tableName = '';
 let headers: string[] = [];
+let sheets: SheetData[] = [];
+let sheetIdx = 0;
 let fileBase = 'data';
 
 export function mountPivot(root: HTMLElement): void {
@@ -38,14 +41,8 @@ export function mountPivot(root: HTMLElement): void {
         const cfg = root.querySelector<HTMLElement>('#config')!;
         cfg.innerHTML = `<div class="loading">Loading the engine and reading "${escapeHtml(file.name)}"…</div>`;
         try {
-          const wb = await parseFile(file);
-          const sheet = wb.sheets[0];
-          const duck = await import('../core/duckdb');
-          await duck.resetTables();
-          tableName = duck.tableIdent(file.name, new Set());
-          await duck.registerSheet(tableName, sheet);
-          headers = sheet.headers;
-          renderConfig(root);
+          sheets = (await parseFile(file)).sheets;
+          await useSheet(root, 0);
         } catch (e) {
           cfg.innerHTML = '';
           toast(`Could not load "${file.name}": ${msg(e)}`, 'error', 8000);
@@ -55,9 +52,28 @@ export function mountPivot(root: HTMLElement): void {
   );
 }
 
+/** Load a sheet into the engine and offer its columns. */
+async function useSheet(root: HTMLElement, i: number): Promise<void> {
+  const duck = await import('../core/duckdb');
+  await duck.resetTables();
+  tableName = duck.tableIdent(fileBase, new Set());
+  headers = await duck.registerSheet(tableName, sheets[i]);
+  sheetIdx = i;
+  renderConfig(root);
+}
+
 function renderConfig(root: HTMLElement): void {
   const host = root.querySelector<HTMLElement>('#config')!;
   host.innerHTML = '';
+
+  root.querySelector<HTMLElement>('#result')!.innerHTML = '';
+  const reload = (i: number) => useSheet(root, i).catch((e) => toast(`Could not load the sheet: ${msg(e)}`, 'error', 8000));
+  const { wrap: sheetWrap, select: sheetSel } = selectField('Sheet', sheets.map((s, i) => ({ value: String(i), label: `${s.name} (${s.totalRows} rows)` })), String(sheetIdx));
+  sheetSel.addEventListener('change', () => void reload(Number(sheetSel.value)));
+  const headWrap = headerField(sheets[sheetIdx], (s) => {
+    sheets[sheetIdx] = s;
+    void reload(sheetIdx);
+  });
 
   const groupPick = checkboxList('Group by (rows)', headers);
   const { wrap: valWrap, select: valSel } = selectField('Value column', headers.map((h) => ({ value: h, label: h })), headers[0]);
@@ -73,6 +89,7 @@ function renderConfig(root: HTMLElement): void {
       el('span', { class: 'wb-name' }, [fileBase]),
       button('Open another', () => mountPivot(root), 'btn-ghost'),
     ]),
+    el('div', { class: 'config-bar' }, [sheetWrap, headWrap]),
     el('div', { class: 'options-panel' }, [groupPick.wrap]),
     el('div', { class: 'config-bar' }, [valWrap, aggWrap, run]),
   );
@@ -132,7 +149,7 @@ function renderResult(host: HTMLElement, sheet: SheetData, elapsedMs: number): v
 
   if (sheet.rows.length) {
     const view: SheetData = sheet.rows.length > PREVIEW_ROWS ? { ...sheet, rows: sheet.rows.slice(0, PREVIEW_ROWS) } : sheet;
-    host.append(createDataGrid(view));
+    host.append(createDataGrid(view, { formatted: true }));
   } else {
     host.append(el('div', { class: 'empty' }, ['No groups produced.']));
   }
