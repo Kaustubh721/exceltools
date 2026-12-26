@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Eleven tools
-> live, plus native Excel Table import. 316 unit + 89 E2E tests in CI.
+> live, plus native Excel Table import. 332 unit + 90 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -80,6 +80,11 @@ added to your files.
   filled, blank and unique counts, minimum, maximum, total and most common value. Names
   and types are changed in that line. A column read as another type in another table is
   pointed out, because matching on it would fail.
+- **Health check**, in the same view: total and heading rows, repeated rows, references
+  used twice, gaps in number series, unexpected blanks, dates and figures out of line,
+  and one name spelt differently. Each finding shows its rows with the row number in the
+  file and the reason, to copy or download. It also says what was clear and what could
+  not be checked.
 - **Cleaning steps** are added there too: take out extra spaces, remove blank or
   repeated rows, remove or keep rows by a rule, replace a value, fill blanks from the
   row above, change to capitals. They run in order on a copy. Each step shows what it
@@ -226,9 +231,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **316 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **332 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **89 E2E tests**
+  error translation, draft storage and syntax highlighting — and **90 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -253,8 +258,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 316 unit tests (Vitest)
-npm run test:e2e   # 89 E2E tests (Playwright, against the production build)
+npm run test       # 332 unit tests (Vitest)
+npm run test:e2e   # 90 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```

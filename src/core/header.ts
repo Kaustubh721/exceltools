@@ -60,6 +60,7 @@ export function withHeader(sheet: SheetData, k: number): SheetData {
     rows,
     totalRows: base.totalRows - k,
     titleRows: k,
+    ...(base.fileRows && { fileRows: base.fileRows.slice(k) }),
     ...(o && { origin: { ...o, headerRow: o.rowNums[k - 1], rowNums: o.rowNums.slice(k) } }),
   };
   bases.set(next, base);

@@ -321,3 +321,37 @@ test('the table view: figures for each column, editing in place, and no change l
   await expect(page.locator('.schema-col-name').first()).toHaveText('Invoice');
   await expect(page.locator('.sql-editor')).toHaveValue('SELECT "Bill Date"');
 });
+
+test('health check: finds what is wrong, shows the rows, and a step settles it', async ({ page }) => {
+  await page.goto('/#/tool/query');
+  const lines = Array.from({ length: 30 }, (_, i) => `PV-${String(i + 1).padStart(3, '0')},2025-04-${String((i % 28) + 1).padStart(2, '0')},Vendor ${'ABCDE'[i % 5]},B${i * 17},${1000 + i * 31}`);
+  lines[19] = `PV-020,${lines[4].split(',').slice(1).join(',')}`; // row 6 again, under a new number
+  lines.splice(9, 2); // PV-010 and PV-011
+  await register(page, 'query', [['purchases.csv', csv(`Voucher No,Posting Date,Vendor Name,Bill No,Amount\n${lines.join('\n')}\nGrand Total,,,,45000\n`)]]);
+  await page.locator('.schema-open').click();
+  const health = page.getByRole('region', { name: 'Health check' });
+  await expect(health.getByRole('status')).toHaveText('3 things to look at. Each may be right.');
+  await expect(health).toContainText('Nothing found: references used twice; unexpected blanks; dates out of range; figures out of line; one name spelt differently.');
+
+  const twice = health.locator('[data-check="repeats"]');
+  await expect(twice).toContainText('1 row is the same as an earlier row in every column except Voucher No.');
+  await twice.getByRole('button', { name: 'Show rows' }).click();
+  await expect(twice.locator('.grid-row')).toHaveCount(2);
+  await expect(twice.locator('.grid-row').first()).toContainText('Same as row 19');
+  const [file] = await Promise.all([page.waitForEvent('download'), twice.getByRole('button', { name: 'Excel' }).click()]);
+  expect(file.suggestedFilename()).toBe('purchases_repeated_rows.xlsx');
+  const out = XLSX.utils.sheet_to_json<string[]>(Object.values(XLSX.read(await readFile((await file.path())!)).Sheets)[0], { header: 1 });
+  expect(out.map((r) => r.slice(0, 3))).toEqual([['Row in File', 'Reason', 'Voucher No'], [6, 'Same as row 19', 'PV-005'], [19, 'Same as row 6', 'PV-020']]);
+
+  await health.locator('[data-check="gaps"]').getByRole('button', { name: 'Show list' }).click();
+  await expect(health.locator('[data-check="gaps"] .grid-row')).toContainText('PV-011');
+
+  await health.locator('[data-check="extra"]').getByRole('button', { name: 'Add a cleaning step' }).click();
+  await expect(page.locator('.prep-effect')).toHaveText('Removed 1 row where "Voucher No" contains "total", with Amount 45,000');
+  await expect(health.getByRole('status')).toHaveText('2 things to look at. Each may be right.');
+  await expect(health.locator('[data-check="extra"]')).toHaveCount(0);
+  // Rows already opened stay open through the change.
+  await expect(twice.locator('.grid-row')).toHaveCount(2);
+  await page.click('button:has-text("Apply changes")');
+  await expect(page.locator('.schema-done')).toHaveText('Cleaned, 1 row removed');
+});

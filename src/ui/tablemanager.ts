@@ -1,11 +1,12 @@
 // The table view: one table over the whole work area, with a line of summary
-// figures for each column, the cleaning steps, and the rows. Names and types are
+// figures for each column, the health check, the cleaning steps, and the rows. Names and types are
 // changed in the same line that shows their effect. Shared by the notebook and
 // the SQL tool, so the same file gets the same treatment in both.
 import { el, button, checkboxList } from './controls';
 import { createDataGrid } from './datagrid';
 import { toast } from './toast';
 import { typeOptions } from './source-setup';
+import { healthPanel } from './healthpanel';
 import { buildBase, type BaseTable, type PrepStep } from '../core/prepare';
 import { columnStats, gatherDates, typeClash } from '../core/colstats';
 import type { CellValue, ColType, ColumnKind, SheetData } from '../core/types';
@@ -163,6 +164,16 @@ export function openTableManager(host: HTMLElement, table: BaseTable, act: Manag
   const start = state();
   const changed = (): boolean => state() !== start;
 
+  const health = healthPanel(
+    () => nameInput.value.trim() || table.name,
+    (more) => {
+      steps.push(...structuredClone(more));
+      drawSteps();
+      stepsHost.scrollIntoView({ block: 'center' });
+      toast('Cleaning step added. Press Apply changes to keep it.', 'info', 5000);
+    },
+  );
+
   const effects: HTMLElement[] = [];
   function refresh(): void {
     const t = ready ?? build();
@@ -211,6 +222,7 @@ export function openTableManager(host: HTMLElement, table: BaseTable, act: Manag
       ...gatherDates([...t.info, ...known]).map((n) => el('p', { class: 'schema-info' }, [n])),
     );
     gridHost.replaceChildren(createDataGrid(t.sheet, { formatNumbers: true, sortable: true }));
+    health.run(t.sheet, { from: table.from });
     apply.disabled = !changed();
   }
   let timer = 0;
@@ -310,6 +322,7 @@ export function openTableManager(host: HTMLElement, table: BaseTable, act: Manag
           el('tbody', {}, rows.map((r) => r.line)),
         ]),
       ]),
+      health.el,
       el('div', { class: 'tv-section' }, [
         el('h3', {}, ['Cleaning steps']),
         el('span', {}, ['Run in this order, on a copy. Your file is not changed.']),

@@ -343,6 +343,21 @@ notebook or query until the user goes back. Column figures (`src/core/colstats.t
 shown only where they mean something: no total for invoice numbers, and no first and last
 in the alphabet for names. A number series held as text does get a range.
 
+## Decision 22 — the health check reports, and the user decides
+
+`src/core/health.ts` looks for what an auditor would test first. No library was used:
+data profilers are Python or server tools, and none knows a voucher series or a vendor's
+bill number.
+
+It assumes one row is one entry. Where the data says otherwise, a check stays silent or
+says it was not made: a bill number repeated on many lines is not a duplicate, and
+numbers less than half used are not a series. Limits are set to be quiet: 5% of a column
+for rare values, and ten times the usual spread for large amounts.
+
+Nothing is removed by itself. A cleaning step is offered only for rows repeated in full,
+total and heading rows, and extra spaces. Two entries that differ only in their number
+may both be right.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

@@ -17,6 +17,7 @@ export function pickRows(sheet: SheetData, kept: number[], name = sheet.name): S
     name,
     rows: kept.map((i) => sheet.rows[i]),
     totalRows: kept.length,
+    ...(sheet.fileRows && { fileRows: kept.map((i) => sheet.fileRows![i]) }),
     ...(o && { origin: { ...o, rowNums: kept.map((i) => o.rowNums[i]), ...(o.edits && { edits: kept.map((i) => o.edits![i]) }) } }),
     ...(stack && { stack: { ...stack, picks: stack.picks ? kept.map((i) => stack.picks![i]) : kept } }),
   };

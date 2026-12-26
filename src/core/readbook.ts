@@ -42,7 +42,8 @@ export function parseWorkbook(buffer: ArrayBuffer, fileName: string, fileSize: n
     });
 
     const origin = styled ? originOf(ws, name, aoa.length, previewRows) : undefined;
-    return { name, headers, rows, totalRows, ...(origin && { origin }) };
+    const fileRows = (origin?.rowNums ?? rowNumbers(ws, name, aoa.length))?.slice(0, rows.length);
+    return { name, headers, rows, totalRows, ...(fileRows && { fileRows }), ...(origin && { origin }) };
   });
 
   const tables = extractTableDefs(wb, buffer);
@@ -92,6 +93,15 @@ function settleCells(ws: XLSX.WorkSheet, asText: boolean, date1904: boolean): vo
       }
     }
   }
+}
+
+/** The same for a file with no formatting to keep. With no blank rows, which is
+ *  nearly always, there is nothing to work out. */
+function rowNumbers(ws: XLSX.WorkSheet, name: string, parsed: number): number[] | undefined {
+  if (!ws['!ref'] || !parsed) return undefined;
+  const { s, e } = XLSX.utils.decode_range(ws['!ref']);
+  if (e.r - s.r + 1 !== parsed) return originOf(ws, name, parsed)?.rowNums;
+  return Array.from({ length: parsed - 1 }, (_, i) => s.r + 2 + i);
 }
 
 /**

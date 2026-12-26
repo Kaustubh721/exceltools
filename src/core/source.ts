@@ -50,7 +50,10 @@ export function pickColumns(def: TableDef, spec: SourceSpec): SheetData {
     .filter((c) => c.spec.include);
 
   const rows = body.map((r) => cols.map((c) => r[c.gi] ?? null));
-  return { name: spec.name, headers: cols.map((c) => c.spec.name), rows, totalRows: rows.length, ...(def.source && { source: def.source }) };
+  // The range says where the table starts: in "C4:F120" the data starts in row 5.
+  const top = Number(/\d+/.exec(def.ref)?.[0]);
+  const fileRows = top ? rows.map((_, i) => top + 1 + i) : undefined;
+  return { name: spec.name, headers: cols.map((c) => c.spec.name), rows, totalRows: rows.length, ...(fileRows && { fileRows }), ...(def.source && { source: def.source }) };
 }
 
 /** The types a spec asks for, one per included column. */

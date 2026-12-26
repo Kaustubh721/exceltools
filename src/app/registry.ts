@@ -156,6 +156,7 @@ export const TOOLS: ToolDef[] = [
     help: [
       'Add one or more files — each sheet becomes a table (names are shown above the editor).',
       'Select a table on the left to open it. You see a line for each column with its blanks, unique values, range and total, and you can rename it, change its type, or add cleaning steps, such as removing total rows or replacing "N/A". Your file is not changed, and each step shows what it did.',
+      'The health check in the same view looks for repeated entries, gaps in number series, total rows, and dates or figures out of line. Show rows gives the row numbers in your file and the reason for each, to copy or download.',
       'Write SQL and run it with the button or Ctrl/⌘+Enter. Save as table keeps a result for your next query.',
       'Sanity checks under the result compare its totals with your tables. A total that grew usually means a join repeated some rows. You can add a check against a figure you know.',
       'Save query keeps the SQL, cleaning steps and checks in this browser. Next month, press Use beside it and add the new files. They are recognised by their column names.',

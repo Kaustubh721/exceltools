@@ -19,6 +19,8 @@ export interface SheetData {
   titleRows?: number;
   /** What each column holds, once that has been decided (see source.ts). */
   types?: ColumnKind[];
+  /** The row number in the file of each entry in `rows`, as Excel counts them. */
+  fileRows?: number[];
   /** The file these rows were read from, for the checks panel. */
   source?: SourceFile;
 }
