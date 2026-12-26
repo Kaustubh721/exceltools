@@ -1,12 +1,20 @@
-/* ExcelTools — warm "register" theme (Newsreader / Instrument Sans / Spline Sans
-   Mono; cream + forest green + amber). Self-hosted fonts, offline, CSP-clean.
-   Token names keep the rgy- prefix; values are this design's palette. */
+/* ExcelTools — warm "register" theme (IBM Plex Serif / Sans / Mono; cream + forest
+   green + amber). Self-hosted fonts, offline, CSP-clean. Token names keep the rgy-
+   prefix; values are this design's palette.
 
-@font-face { font-family: "Newsreader"; src: url("./fonts/Newsreader-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: "Newsreader"; src: url("./fonts/Newsreader-500.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
-@font-face { font-family: "Newsreader"; src: url("./fonts/Newsreader-600.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
-@font-face { font-family: "Instrument Sans"; src: url("./fonts/InstrumentSans.woff2") format("woff2"); font-weight: 400 700; font-style: normal; font-display: swap; }
-@font-face { font-family: "Spline Sans Mono"; src: url("./fonts/SplineSansMono.woff2") format("woff2"); font-weight: 400 600; font-style: normal; font-display: swap; }
+   Each face comes in two files: plain letters, and the rest, which holds "₹". The
+   ranges tell the browser which file has what. Without them a face made of accented
+   letters alone looks installed, and every heading falls back to Georgia. Plain
+   letters come last, so that a space does not call for the other file. */
+
+@font-face { font-family: "IBM Plex Serif"; src: url("./fonts/ibm-plex-serif-latin-ext-500-normal.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; unicode-range: U+20, U+A0, U+100-130, U+132-151, U+154-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1DC, U+1FA-1FF, U+218-21B, U+237, U+259, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A4, U+20A6, U+20A8-20AB, U+20AD-20AE, U+20B1-20B2, U+20B4-20B5, U+20B8-20BA, U+20BD, U+20BF, U+2113; }
+@font-face { font-family: "IBM Plex Serif"; src: url("./fonts/ibm-plex-serif-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "IBM Plex Sans"; src: url("./fonts/ibm-plex-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 400 700; font-style: normal; font-display: swap; unicode-range: U+20, U+A0, U+100-130, U+132-151, U+154-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1DC, U+1FA-1FF, U+218-21B, U+237, U+259, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A4, U+20A6, U+20A8-20AB, U+20AD-20AE, U+20B1-20B2, U+20B4-20B5, U+20B8-20BA, U+20BD, U+20BF, U+2113; }
+@font-face { font-family: "IBM Plex Sans"; src: url("./fonts/ibm-plex-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 400 700; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "IBM Plex Mono"; src: url("./fonts/ibm-plex-mono-latin-ext-400-normal.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; unicode-range: U+20, U+A0, U+100-130, U+132-151, U+154-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1DC, U+1FA-1FF, U+218-21B, U+237, U+259, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A4, U+20A6, U+20A8-20AB, U+20AD-20AE, U+20B1-20B2, U+20B4-20B5, U+20B8-20BA, U+20BD, U+20BF, U+2113; }
+@font-face { font-family: "IBM Plex Mono"; src: url("./fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "IBM Plex Mono"; src: url("./fonts/ibm-plex-mono-latin-ext-500-normal.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; unicode-range: U+20, U+A0, U+100-130, U+132-151, U+154-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1CD-1DC, U+1FA-1FF, U+218-21B, U+237, U+259, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A4, U+20A6, U+20A8-20AB, U+20AD-20AE, U+20B1-20B2, U+20B4-20B5, U+20B8-20BA, U+20BD, U+20BF, U+2113; }
+@font-face { font-family: "IBM Plex Mono"; src: url("./fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 :root {
   --rgy-bg: #f7f4eb;
@@ -36,9 +44,9 @@
   --rgy-radius: 10px;
   --rgy-radius-sm: 8px;
   --rgy-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
-  --rgy-font-display: "Newsreader", Georgia, serif;
-  --rgy-font-body: "Instrument Sans", system-ui, sans-serif;
-  --rgy-font-mono: "Spline Sans Mono", ui-monospace, "Cascadia Code", monospace;
+  --rgy-font-display: "IBM Plex Serif", Georgia, serif;
+  --rgy-font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --rgy-font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", monospace;
   --hdr-h: 0px;
 }
 
@@ -76,7 +84,7 @@ html, body { overflow: hidden; }
   display: flex; align-items: center; gap: 10px; padding: 0 12px;
   background: var(--rgy-sidebar); border-bottom: 1px solid var(--rgy-rule);
 }
-.brand-mark { width: 26px; height: 26px; flex: none; border: 0; border-radius: 7px; background: var(--rgy-green); color: #fff; display: grid; place-items: center; font: 600 13px var(--rgy-font-display); cursor: pointer; }
+.brand-mark { width: 26px; height: 26px; flex: none; border: 0; border-radius: 7px; background: var(--rgy-green); color: #fff; display: grid; place-items: center; font: 500 13px var(--rgy-font-display); cursor: pointer; }
 .brand-mark:focus-visible, .bar-btn:focus-visible, .switch-btn:focus-visible { outline: 2px solid var(--rgy-green); outline-offset: 2px; }
 
 .switcher { position: relative; }
@@ -315,16 +323,18 @@ html, body { overflow: hidden; }
    was taller than the 28px row, so every value sat low in its cell. 5 + 18 + 5
    is exactly the row, which centres the text without a flex box that would
    break the ellipsis. */
-.grid-cell { padding: 5px 12px; line-height: 18px; border-top: 1px solid var(--rgy-rule-soft); border-right: 1px solid var(--rgy-rule-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14.5px; }
+.grid-cell { padding: 5px 12px; line-height: 18px; border-top: 1px solid var(--rgy-rule-soft); border-right: 1px solid var(--rgy-rule-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 .grid-cell:last-child { border-right: 0; }
-.grid-header .grid-cell { border-top: 0; border-right-color: var(--rgy-rule); color: var(--rgy-ink-faint); font: 600 13.5px var(--rgy-font-body); letter-spacing: .5px; text-transform: uppercase; }
+/* As the file has it, not in capitals: SQL and Python need the exact name. The line
+   height is repeated because the font shorthand resets it. */
+.grid-header .grid-cell { border-top: 0; border-right-color: var(--rgy-rule); color: var(--rgy-ink-faint); font: 600 13px/18px var(--rgy-font-body); }
 /* The row-number column is a heading, not data — Excel greys it for the same
    reason: it stops the eye reading 1, 2, 3 as a first column of values. */
-.grid-rownum { background: var(--rgy-panel-subtle); border-right: 1px solid var(--rgy-rule); color: var(--rgy-ink-faint); font: 400 13.5px var(--rgy-font-mono); text-align: right; }
+.grid-rownum { background: var(--rgy-panel-subtle); border-right: 1px solid var(--rgy-rule); color: var(--rgy-ink-faint); font: 400 13px/18px var(--rgy-font-mono); text-align: right; }
 .grid-row:hover .grid-rownum { background: #ece7d8; }
 /* Figures line up on the right and share one width per digit, so a column of
    numbers can be read down — and a stray order of magnitude stands out. */
-.grid-num { text-align: right; font-variant-numeric: tabular-nums; }
+.grid-row .grid-num, .grid-header .grid-num { text-align: right; font-variant-numeric: tabular-nums; }
 /* Sortable headers: everyone who has used a spreadsheet tries this first. */
 .grid-header .is-sortable { cursor: pointer; user-select: none; }
 .grid-header .is-sortable:hover { color: var(--rgy-green); }
@@ -595,7 +605,7 @@ html, body { overflow: hidden; }
 .var-row .schema-meta { grid-column: 1 / -1; font: 400 13px var(--rgy-font-mono); color: var(--rgy-ink-faint); }
 
 .nb-md { padding: 4px 6px; cursor: text; }
-.nb-md h4, .nb-md h5, .nb-md h6 { margin: 0 0 6px; font-family: var(--rgy-font-display); font-weight: 600; }
+.nb-md h4, .nb-md h5, .nb-md h6 { margin: 0 0 6px; font-family: var(--rgy-font-display); font-weight: 500; }
 .nb-md p { margin: 0 0 6px; color: var(--rgy-ink-soft); }
 .nb-md ul { margin: 0 0 6px; padding-left: 20px; color: var(--rgy-ink-soft); }
 .nb-md code { background: var(--rgy-panel-subtle); border-radius: 4px; padding: 1px 5px; font-family: var(--rgy-font-mono); font-size: 13.5px; }

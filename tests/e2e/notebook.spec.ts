@@ -56,7 +56,7 @@ test('values arrive as the file has them', async ({ page }) => {
 
 test('every kind of result shows, and shows as data', async ({ page }) => {
   await open(page, register(10));
-  expect((await run(page, 'df_reg.head(2)[["Vendor", "Inv Date"]]')).rows).toEqual([['V0', '2025-04-01'], ['V1', '2025-04-02']]);
+  expect((await run(page, 'df_reg.head(2)[["Vendor", "Inv Date"]]')).rows).toEqual([['V0', '01 Apr 2025'], ['V1', '02 Apr 2025']]);
   expect((await run(page, '{"total": df_reg["Days"].sum(), "last": df_reg["Inv Date"].max()}')).rows).toEqual([['total', '44850'], ['last', '2025-05-10']]);
   expect((await run(page, 'df_reg.groupby("Vendor")["Vendor"].count()')).rows).toEqual([['V0', '100'], ['V1', '100'], ['V2', '100']]);
   expect((await run(page, 'pd.DataFrame({"r": [1.0, float("inf")], "acct": [1, 12345678901234567]})')).rows).toEqual([['1', '1'], ['inf', '12345678901234567']]);

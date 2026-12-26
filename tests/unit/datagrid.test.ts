@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { compareValues, groupDigits } from '../../src/ui/datagrid';
+import { showDate } from '../../src/core/dates';
+import { compareValues, groupDigits, withPaise } from '../../src/ui/datagrid';
 
 describe('groupDigits', () => {
   it('groups the integer part in the viewer\'s own locale', () => {
@@ -67,5 +68,16 @@ describe('compareValues', () => {
   it('compares mixed types as text rather than throwing', () => {
     expect(() => compareValues(5, 'five')).not.toThrow();
     expect(compareValues(5, 5)).toBe(0);
+  });
+});
+
+describe('amounts and dates on screen', () => {
+  it('gives every amount in a column the same two places, and hides no third', () => {
+    expect([500, 12.5, -0.05, 1.234].map(withPaise)).toEqual(['500.00', '12.50', '-0.05', '1.234']);
+    expect([NaN, Infinity, 1e21].map(withPaise)).toEqual(['NaN', 'Infinity', '1e+21']);
+  });
+  it('writes the month as a word, and leaves what is not a date alone', () => {
+    expect(['2025-04-01', '2025-04-01 18:30:00', '2025-04-01 18:30:07'].map(showDate)).toEqual(['01 Apr 2025', '01 Apr 2025 18:30', '01 Apr 2025 18:30:07']);
+    expect(['2025-13-01', '01/04/2025', 'INV 2025-04-01', '', null, 45748].map(showDate)).toEqual([null, null, null, null, null, null]);
   });
 });

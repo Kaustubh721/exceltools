@@ -207,7 +207,7 @@ function renderResult(root: HTMLElement, a: SheetData, b: SheetData, result: Dif
         `${rows.length.toLocaleString()} row(s)` + (rows.length > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
       ]),
     );
-    if (rows.length) gridHost.append(createDataGrid(view));
+    if (rows.length) gridHost.append(createDataGrid(view, { formatted: true }));
     else gridHost.append(el('div', { class: 'empty' }, ['No differences to show.']));
   };
   toggle.addEventListener('change', () => {

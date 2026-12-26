@@ -1010,7 +1010,7 @@ function refreshOutput(cell: UICell): void {
       // An empty grid looks broken. Say plainly that the step worked and found
       // nothing — for a reconciliation that is often the answer you wanted.
       const body = o.rows.length
-        ? el('div', {}, [createDataGrid({ name: 'Result', headers: o.headers, rows, totalRows: o.rows.length }, { formatNumbers: true, sortable: true })])
+        ? el('div', {}, [createDataGrid({ name: 'Result', headers: o.headers, rows, totalRows: o.rows.length }, { formatted: true, sortable: true })])
         : el('div', { class: 'out-empty' }, [
             el('strong', {}, ['No rows.']),
             el('span', {}, [

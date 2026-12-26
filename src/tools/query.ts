@@ -701,7 +701,7 @@ function renderResult(root: HTMLElement, sql: string, sheet: SheetData, elapsedM
   host.append(meta, el('div', { class: 'config-bar' }, [dl.wrap, dlBtn, el('div', { class: 'save-table' }, [keep, keepBtn])]), checks);
   if (sheet.rows.length) {
     const view: SheetData = sheet.rows.length > PREVIEW_ROWS ? { ...sheet, rows: sheet.rows.slice(0, PREVIEW_ROWS) } : sheet;
-    host.append(sanityBlock({ result: sheet, bases, controls, limit, onChange: (next) => (controls = next) }), createDataGrid(view));
+    host.append(sanityBlock({ result: sheet, bases, controls, limit, onChange: (next) => (controls = next) }), createDataGrid(view, { formatted: true, sortable: true }));
   } else {
     host.append(el('div', { class: 'empty' }, ['Query returned no rows.']));
   }

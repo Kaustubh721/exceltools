@@ -97,7 +97,7 @@ describe('health check', () => {
     const o = check(make(HEADS, rows));
     expect(o.blanks.text).toBe('Filled on nearly every row, but blank on some: Vendor Code (1).');
     expect(why(o.blanks)).toEqual(['3: Vendor Code is blank']);
-    expect(why(o.dates)).toEqual(['7: Posting Date is 6 Apr 2052, while the rest run from 1 Apr 2025 to 15 Jul 2025', '8: Posting Date is 15 Jul 2025, which is after today']);
+    expect(why(o.dates)).toEqual(['7: Posting Date is 06 Apr 2052, while the rest run from 01 Apr 2025 to 15 Jul 2025', '8: Posting Date is 15 Jul 2025, which is after today']);
     expect(why(o.amounts)).toEqual(['9: Amount is negative', '10: Amount is zero', expect.stringMatching(/^11: Amount is 4,500,000, while the next largest is 9,/)]);
     expect(o.amounts.text).toBe('Unlike the rest of the column: Amount (1 negative, 1 zero, 1 far larger than the rest).');
   });

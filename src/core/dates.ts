@@ -51,6 +51,21 @@ const YEAR_FIRST = new RegExp(String.raw`^(\d{4})([-/])(\d{1,2})\2(\d{1,2})${TIM
 const YEAR_LAST = new RegExp(String.raw`^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})${TIME}$`, 'i');
 const MONTH_NAMED = new RegExp(String.raw`^(\d{1,2})[ /-]([a-z]{3,9})\.?,?[ /-]+(\d{4}|\d{2})${TIME}$`, 'i');
 
+const SHOWN = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2})(?::(\d{2}))?)?$/;
+
+/** A date for the screen: "01 Apr 2025", with the time if there is one. The month
+ *  as a word cannot be misread, and two digits keep a column of days in line.
+ *  Null for anything that is not a date as this app carries it. */
+export function showDate(v: unknown): string | null {
+  const m = typeof v === 'string' ? SHOWN.exec(v) : null;
+  const month = m && MONTHS[Number(m[2]) - 1];
+  if (!month) return null;
+  const day = `${m[3]} ${month[0].toUpperCase()}${month.slice(1)} ${m[1]}`;
+  if (!m[4]) return day;
+  const sec = m[5] && m[5] !== '00' ? `:${m[5]}` : '';
+  return `${day} ${m[4]}${sec}`;
+}
+
 /** Which comes first in 03/04/2025. */
 export type DateOrder = 'dmy' | 'mdy';
 

@@ -119,7 +119,7 @@ test('notebook: a plain list of dicts is shown as a table, with figures aligned'
   await page.waitForSelector('.out-table .grid-row', { timeout: 90_000 });
 
   // Grouped for reading; the export still carries the raw number.
-  await expect(page.locator('.out-table .grid-num').first()).toHaveText(num(1643552));
+  await expect(page.locator('.out-table .grid-row .grid-num').first()).toHaveText(num(1643552));
   await expect(page.locator('.out-table .out-label-meta')).toContainText('2 rows × 2 columns');
 });
 
@@ -137,7 +137,7 @@ test('notebook: a result grid sorts on a column click, and back again', async ({
   const totals = async () => (await gridRows(page, '.out-table')).map((r) => r[1]);
   expect(await totals()).toEqual(['Ops', 'Fin', 'IT', 'Adm']); // as produced
 
-  const totalHeader = page.locator('.out-table .grid-header .grid-cell', { hasText: 'TOTAL' });
+  const totalHeader = page.locator('.out-table .grid-header .grid-cell', { hasText: 'Total' });
   await totalHeader.click(); // ascending — blanks sink to the bottom
   expect(await totals()).toEqual(['Adm', 'Ops', 'Fin', 'IT']);
 
@@ -539,7 +539,7 @@ test('grid: drag-resize and double-click autofit', async ({ page }) => {
   // Use Convert's preview (light tier — fast) to exercise the shared grid.
   const WIDE = xlsxBase64([
     ['A Very Long Column Header Name Indeed', 'B'],
-    ['short', 'this cell has some quite long content to fit against'],
+    ['short', 'this cell has some quite long content to fit against, more than a column opens at'],
   ]);
   await page.goto('/#/tool/convert');
   await dropXlsx(page, '.dropzone', 'wide.xlsx', WIDE);

@@ -3,12 +3,14 @@
 // changed in the same line that shows their effect. Shared by the notebook and
 // the SQL tool, so the same file gets the same treatment in both.
 import { el, button, checkboxList } from './controls';
-import { createDataGrid } from './datagrid';
+import { createDataGrid, groupDigits, isMeasure, withPaise } from './datagrid';
+import { hintFromName, type NameHint } from '../core/coltype';
 import { toast } from './toast';
 import { typeOptions } from './source-setup';
 import { healthPanel } from './healthpanel';
 import { buildBase, type BaseTable, type PrepStep } from '../core/prepare';
 import { columnStats, gatherDates, typeClash } from '../core/colstats';
+import { showDate } from '../core/dates';
 import type { CellValue, ColType, ColumnKind, SheetData } from '../core/types';
 
 type Kind = 'tidy' | 'blankRows' | 'remove' | 'keep' | 'replace' | 'fill' | 'capitals' | 'dedupe';
@@ -49,16 +51,13 @@ export interface ManagerActions {
 // ---- Showing figures ----------------------------------------------------------
 
 const whole = (n: number): string => n.toLocaleString();
-const amount = (n: number, paise: boolean): string => n.toLocaleString(undefined, paise ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 });
 
-function show(v: CellValue, kind: ColumnKind): string {
+/** As the rows below show it. */
+function show(v: CellValue, kind: ColumnKind, hint: NameHint = 'none', paise = false): string {
   if (v === null) return '–';
-  if (typeof v === 'number') return v.toLocaleString(undefined, { maximumFractionDigits: 6 });
+  if (typeof v === 'number') return !isMeasure(hint) ? String(v) : paise ? withPaise(v) : groupDigits(v);
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
-  const m = kind === 'date' ? /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/.exec(v) : null;
-  if (!m) return v;
-  const day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  return m[4] && m[4] !== '00:00' ? `${day} ${m[4]}` : day;
+  return (kind === 'date' && showDate(v)) || v;
 }
 
 const HEADS: [string, string, string][] = [
@@ -190,15 +189,16 @@ export function openTableManager(host: HTMLElement, table: BaseTable, act: Manag
     rows.forEach((r, i) => {
       r.type.value = t.types[i];
       const c = columnStats(t.sheet, i);
-      const paise = c.total !== null && !Number.isInteger(c.total);
+      const hint = hintFromName(headers[i]);
+      const paise = hint === 'amount' && [c.min, c.max, c.total].some((v) => typeof v === 'number' && !Number.isInteger(v));
       const [filled, blank, unique, min, max, total, top] = r.cells;
       filled.textContent = whole(c.filled);
       blank.textContent = c.blank ? whole(c.blank) : '–';
       blank.classList.toggle('is-look', c.blank > 0);
       unique.replaceChildren(whole(c.unique), ...(c.unique === c.filled && c.filled > 1 ? [el('span', { class: 'tv-all' }, [' all'])] : []));
-      min.textContent = show(c.min, c.kind);
-      max.textContent = show(c.max, c.kind);
-      total.textContent = c.total === null ? '–' : amount(c.total, paise);
+      min.textContent = show(c.min, c.kind, hint, paise);
+      max.textContent = show(c.max, c.kind, hint, paise);
+      total.textContent = show(c.total, c.kind, hint, paise);
       top.replaceChildren(...(c.top ? [el('span', { class: 'tv-top', title: show(c.top.value, c.kind) }, [show(c.top.value, c.kind)]), el('span', { class: 'tv-all' }, [` × ${whole(c.top.count)}`])] : ['–']));
       for (const cell of r.cells) cell.classList.toggle('is-none', cell.textContent === '–');
 
@@ -221,7 +221,7 @@ export function openTableManager(host: HTMLElement, table: BaseTable, act: Manag
       ...[...extra, ...t.notes.filter((n) => !said.has(n))].map((n) => el('p', { class: 'schema-notes' }, [n])),
       ...gatherDates([...t.info, ...known]).map((n) => el('p', { class: 'schema-info' }, [n])),
     );
-    gridHost.replaceChildren(createDataGrid(t.sheet, { formatNumbers: true, sortable: true }));
+    gridHost.replaceChildren(createDataGrid(t.sheet, { formatted: true, sortable: true }));
     health.run(t.sheet, { from: table.from });
     apply.disabled = !changed();
   }

@@ -1,8 +1,7 @@
 Fonts bundled with ExcelTools (self-hosted, offline):
 
-- Newsreader        — SIL Open Font License 1.1
-- Instrument Sans   — SIL Open Font License 1.1
-- Spline Sans Mono  — SIL Open Font License 1.1
+- IBM Plex Serif, IBM Plex Sans, IBM Plex Mono — SIL Open Font License 1.1
+  Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 
-All from Google Fonts (fonts.google.com). Full OFL text: https://openfontlicense.org
+Unmodified files from Fontsource (fontsource.org). Full text: LICENSE-IBM-Plex.txt
 Icons are Lucide-derived — see LICENSE-Lucide.txt.

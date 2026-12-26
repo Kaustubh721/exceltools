@@ -104,10 +104,10 @@ test('Query: dates are dates and codes keep their zeros', async ({ page }) => {
   await expect(page.locator('.sheet-stage-row input.col-name')).toHaveCount(2);
   await page.click('button:has-text("Register")');
   await page.waitForSelector('.sql-editor');
-  await page.fill('.sql-editor', `SELECT year("Date") AS y, "Date", CAST("Date" AS TIMESTAMP) + INTERVAL 90 MINUTE AS t, Code, "amt (2)", SUM(Amount) OVER () AS s, 1.25 AS d, -0.05 AS e, Amt * 0.18 AS gst, SUM(1.10) OVER () AS f FROM styled, codes ORDER BY 2 LIMIT 1`);
+  await page.fill('.sql-editor', `SELECT year("Date") AS yr, "Date", CAST("Date" AS TIMESTAMP) + INTERVAL 90 MINUTE AS t, Code, "amt (2)", SUM(Amount) OVER () AS s, 1.25 AS d, -0.05 AS e, Amt * 0.18 AS gst, SUM(1.10) OVER () AS f FROM styled, codes ORDER BY 2 LIMIT 1`);
   await page.click('button:has-text("Run query")');
   await page.waitForSelector('#result .grid-row, .sql-error');
-  expect((await gridRows(page))[0].slice(1)).toEqual(['2025', '2025-01-01', '2025-01-01 01:30:00', '00123', '1.5', '1000', '1.25', '-0.05', '0.18', '4.4']);
+  expect((await gridRows(page))[0].slice(1)).toEqual(['2025', '01 Jan 2025', '01 Jan 2025 01:30', '00123', '1.50', '1,000', '1.25', '-0.05', '0.18', '4.4']);
 });
 
 test('Pivot: any sheet, any header row', async ({ page }) => {

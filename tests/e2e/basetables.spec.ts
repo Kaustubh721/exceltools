@@ -60,7 +60,7 @@ test('SQL: clean the base table, then a repeated join is caught', async ({ page 
   await page.click('button:has-text("Back to query")');
   await expect(page.locator('.sql-editor')).toBeVisible();
   await clean(page);
-  expect(await sql(page, 'SELECT month("Bill Date") AS m, SUM(Amount) AS "Total Amount" FROM bills GROUP BY 1')).toEqual([['4', '1500']]);
+  expect(await sql(page, 'SELECT month("Bill Date") AS m, SUM(Amount) AS "Total Amount" FROM bills GROUP BY 1')).toEqual([['4', '1,500']]);
   await expect(page.locator('.sanity summary')).toHaveText('Sanity checks 1 agrees');
 
   await sql(page, 'SELECT b.Inv, b.Amount, v.City FROM bills b JOIN vendors v ON b.Vendor = v.Vendor');
@@ -97,7 +97,7 @@ test('SQL: month first can be chosen, and a check of your own holds', async ({ p
   await page.locator('.table-manager').getByLabel('Type of Bill Date').selectOption('mdy');
   await page.click('button:has-text("Apply changes")');
   await expect(page.locator('.table-manager')).toHaveCount(0);
-  expect(await sql(page, 'SELECT "Bill Date" AS d, Amount AS paid FROM bills ORDER BY 1')).toEqual([['2025-03-04', '1000'], ['2025-05-04', ''], ['2025-06-04', '500']]);
+  expect(await sql(page, 'SELECT "Bill Date" AS d, Amount AS paid FROM bills ORDER BY 1')).toEqual([['04 Mar 2025', '1,000'], ['04 May 2025', ''], ['04 Jun 2025', '500']]);
   await page.locator('.sanity summary').click();
   await page.getByLabel('Figure', { exact: true }).fill('1,600');
   await page.click('button:has-text("Add check")');
@@ -199,7 +199,7 @@ test('SQL: a saved query runs on next month\'s file, with columns moved', async 
   await page.click('button:has-text("Back to query")');
   await page.click('button:has-text("Run query")');
   await page.waitForSelector('#result .grid-row');
-  expect((await gridRows(page)).map((r) => r.slice(1))).toEqual([['Acme', '2000']]);
+  expect((await gridRows(page)).map((r) => r.slice(1))).toEqual([['Acme', '2,000']]);
   // Last month's figure no longer holds, and that is said.
   await page.locator('.sanity summary').click();
   await expect(page.locator('.sanity')).toContainText('"paid" comes to 2,000, not the figure you gave, 1,500');
@@ -265,7 +265,7 @@ test('SQL: a saved query knows an Excel Table again, with its names, types and l
   await page.click('button:has-text("Register")');
   await page.waitForSelector('.schema-block');
   const query = 'SELECT * FROM orders';
-  expect(await sql(page, query)).toEqual([['ORD-1', '1000'], ['ORD-2', '']]);
+  expect(await sql(page, query)).toEqual([['ORD-1', '1,000'], ['ORD-2', '']]);
   await page.getByLabel('Name for the saved query').fill('Orders');
   await page.click('button:has-text("Save query")');
   await expect(page.locator('.recipe-row')).toHaveCount(1);
@@ -300,8 +300,8 @@ test('the table view: figures for each column, editing in place, and no change l
   await expect(page.locator('.col-stat')).toHaveCount(4);
   // Filled, blank, unique, minimum, maximum, total, most common.
   expect(await figures('Inv')).toEqual(['3', '–', '3 all', '0099', '0101', '–', '–']);
-  expect(await figures('Bill Date')).toEqual(['3', '–', '3 all', '1 Apr 2025', '15 Apr 2025', '–', '–']);
-  expect(await figures('Amount')).toEqual(['2', '1', '2 all', '500', '1,000.25', '1,500.25', '–']);
+  expect(await figures('Bill Date')).toEqual(['3', '–', '3 all', '01 Apr 2025', '15 Apr 2025', '–', '–']);
+  expect(await figures('Amount')).toEqual(['2', '1', '2 all', '500.00', '1,000.25', '1,500.25', '–']);
   expect(await figures('Vendor Code')).toEqual(['3', '–', '2', '–', '–', '–', 'V1 × 2']);
   // Text here, a number there: a join on it would not match.
   await expect(page.locator('[data-column="Vendor Code"] .tv-note')).toContainText('a number in vendors');
@@ -354,4 +354,50 @@ test('health check: finds what is wrong, shows the rows, and a step settles it',
   await expect(twice.locator('.grid-row')).toHaveCount(2);
   await page.click('button:has-text("Apply changes")');
   await expect(page.locator('.schema-done')).toHaveText('Cleaned, 1 row removed');
+});
+
+test('results are set out to be read, and downloads keep the raw values', async ({ page }) => {
+  await page.goto('/#/tool/query');
+  await register(page, 'query', [['bills.csv', csv('Invoice No,Company Code,Bill Date,Amount\n5100001011,1000,2025-04-15,500\n5100001012,1000,2025-04-16,1000.25\n')]]);
+  await page.click('.schema-open');
+  const minimum = (c: string) => page.locator(`[data-column="${c}"] td`).nth(5);
+  await expect(minimum('Invoice No')).toHaveText('5100001011');
+  await expect(minimum('Amount')).toHaveText('500.00');
+  await page.click('button:has-text("Back to query")');
+  const rows = await sql(page, 'SELECT * FROM bills');
+  // The reference and the code are not amounts, so they get no commas.
+  expect(rows).toEqual([['5100001011', '1000', '15 Apr 2025', '500.00'], ['5100001012', '1000', '16 Apr 2025', '1,000.25']]);
+  const head = page.locator('#result .grid-header .grid-cell').nth(4);
+  await expect(head).toHaveText('Amount');
+  await expect(head).toHaveCSS('text-transform', 'none');
+  await expect(head).toHaveCSS('text-align', 'right');
+  // No reference is cut off.
+  expect(await page.locator('#result .grid-cell').evaluateAll((c) => c.filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.textContent))).toEqual([]);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download result")')]);
+  expect(await readFile((await file.path())!, 'utf8')).toContain('5100001011,1000,2025-04-15,500');
+});
+
+test('every font in use is one of ours, with its plain letters and the rupee sign', async ({ page }) => {
+  await page.goto('/#/');
+  await page.waitForSelector('.home-head h1');
+  await page.evaluate(() => {
+    for (const f of ['display', 'body', 'mono']) {
+      const p = document.createElement('p');
+      p.id = `f-${f}`;
+      p.style.fontFamily = `var(--rgy-font-${f})`;
+      p.style.fontWeight = '500';
+      p.textContent = 'Purchase register 0123456789 ₹';
+      document.body.append(p);
+    }
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const { root } = await cdp.send('DOM.getDocument');
+  for (const [id, family] of [['.home-head h1', 'Serif'], ['#f-display', 'Serif'], ['#f-body', 'Sans'], ['#f-mono', 'Mono']]) {
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: id });
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+    expect(fonts.map((f) => f.isCustomFont && f.familyName.includes(`Plex ${family}`)), `${id}: ${fonts.map((f) => f.familyName)}`).not.toContain(false);
+  }
 });

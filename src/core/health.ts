@@ -6,6 +6,7 @@
 // nothing says so, and one that could not be made says why: silence would read
 // as a pass. The limits are set to stay quiet. A list of 900 rows is not read.
 import { hintFromName } from './coltype';
+import { showDate } from './dates';
 import { figure, type PrepStep } from './prepare';
 import { inferColumnKind } from './schema';
 import { pickRows } from './transform';
@@ -66,8 +67,7 @@ const reference = (v: CellValue): string => {
   return /^(?:0*|na|nil|none|null|notapplicable|notavailable)$/.test(s) ? '' : s;
 };
 
-const showDay = (iso: string): string =>
-  new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const showDay = (iso: string): string => showDate(iso.slice(0, 10)) ?? iso;
 
 export interface HealthOptions {
   /** ISO day, for dates in the future. */

@@ -250,9 +250,9 @@ test('Query: SQL GROUP BY on DuckDB', async ({ page }) => {
   await page.waitForSelector('#result .grid-row');
   const rows = await gridRows(page);
   expect(rows).toEqual([
-    ['1', 'Fin', '1650'],
-    ['2', 'IT', '1550'],
-    ['3', 'Ops', '1450'],
+    ['1', 'Fin', '1,650'],
+    ['2', 'IT', '1,550'],
+    ['3', 'Ops', '1,450'],
   ]);
 });
 
@@ -315,9 +315,9 @@ test('Pivot: group-by aggregate on DuckDB', async ({ page }) => {
   await page.waitForSelector('#result .grid-row');
   const rows = await gridRows(page);
   expect(rows).toEqual([
-    ['1', 'Fin', '1650'],
-    ['2', 'IT', '1550'],
-    ['3', 'Ops', '1450'],
+    ['1', 'Fin', '1,650'],
+    ['2', 'IT', '1,550'],
+    ['3', 'Ops', '1,450'],
   ]);
 });
 

@@ -234,11 +234,13 @@ Two display decisions belong with it. Figures in a result grid are digit-grouped
 and right-aligned with `tabular-nums`, in the *viewer's* locale — an Indian
 machine gets `16,43,552` without us guessing — because a column of finance
 figures that cannot be read down is not a result. It is opt-in per grid
-(`formatNumbers`) so the conversion previews keep showing values exactly as
+(`formatted`) so the conversion previews keep showing values exactly as
 stored, and it is display-only: exports carry raw values. Note that enabling it
 also changed how wide the column must be — tabular digits are wider than the
 grid's proportional average, so `fitWidth` measures formatted numbers at their
 own rate, or the grouping truncates the very figures it was added to clarify.
+(Decision 23 widened this: all grids now put numbers on the right, and widths are
+measured with the font itself.)
 
 Finally, an empty result. `_xt_to_table` now treats an empty list, tuple or dict
 as a table with no rows rather than letting it fall through to `repr`, so a
@@ -357,6 +359,23 @@ for rare values, and ten times the usual spread for large amounts.
 Nothing is removed by itself. A cleaning step is offered only for rows repeated in full,
 total and heading rows, and extra spaces. Two entries that differ only in their number
 may both be right.
+
+## Decision 23 — IBM Plex, and two ways to show a value
+
+The home page heading and the notebook title were not shown in their own font. Two of
+its files held accented letters only, so the browser fell back to Georgia without a
+word. A test now asks the browser which font it drew with.
+
+IBM Plex replaced all three fonts. Source Sans, Public Sans and the old Instrument Sans
+were set side by side on the same GSTINs and amounts. In Plex, 1, l and I differ, digits
+share one width without a setting, and "₹" is included. The files are unmodified, since
+the name "Plex" is reserved for those.
+
+Grids show values in one of two ways. A preview of a file (Convert, PDF, Merge, Clean,
+Dedupe) shows them as stored. A result is formatted to be read: commas, two decimals
+where any amount has paise, and "01 Apr 2025". References, codes and years get no
+commas. In both, numbers sit on the right, so a number held as text stands out. Copies
+and downloads always hold the raw values.
 
 ## Open risks carried into later phases
 

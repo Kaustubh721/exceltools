@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Eleven tools
-> live, plus native Excel Table import. 332 unit + 90 E2E tests in CI.
+> live, plus native Excel Table import. 334 unit + 92 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -231,9 +231,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **332 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **334 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **90 E2E tests**
+  error translation, draft storage and syntax highlighting — and **92 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -258,8 +258,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 332 unit tests (Vitest)
-npm run test:e2e   # 90 E2E tests (Playwright, against the production build)
+npm run test       # 334 unit tests (Vitest)
+npm run test:e2e   # 92 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```
@@ -285,9 +285,10 @@ badge, help), a **Your data** panel on the left, and one working surface — eac
 scrolling inside itself. Density follows viewport *height*, so a short laptop
 panel tightens up without anyone configuring it. The eleven tools live behind the
 switcher, which lists them all with descriptions; a Playwright test asserts that
-no tool pushes its first control below the fold at 1366×768. Typography pairs
-**Newsreader** (serif display), **Instrument Sans** (interface) and **Spline
-Sans Mono** (data/IDs); all three **self-hosted** (offline-safe, CSP-clean).
+no tool pushes its first control below the fold at 1366×768. Typography is
+**IBM Plex**: Serif for headings, Sans for the interface and tables, Mono for code.
+Its digits share one width, 1, l and I look different, and it has "₹". All are
+**self-hosted** (offline-safe, CSP-clean).
 Colour is semantic: green = primary action / trust, gold = the SQL-engine tier
 and review, amber = a column with blanks in it, red = error — always paired with
 text. Data grids auto-fit column widths and support drag-to-resize. Verified at

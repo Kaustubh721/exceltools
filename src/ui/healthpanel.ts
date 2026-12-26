@@ -31,7 +31,7 @@ export function healthPanel(name: () => string, addSteps: (steps: PrepStep[]) =>
       const on = open.has(o.id);
       toggle.textContent = `${on ? 'Hide' : 'Show'} ${what}`;
       toggle.setAttribute('aria-expanded', String(on));
-      rows.replaceChildren(...(on && o.detail ? [tableActions(o.detail, `${name()}_${o.title.toLowerCase().replace(/ /g, '_')}`), createDataGrid(o.detail, { sortable: true })] : []));
+      rows.replaceChildren(...(on && o.detail ? [tableActions(o.detail, `${name()}_${o.title.toLowerCase().replace(/ /g, '_')}`), createDataGrid(o.detail, { formatted: true, sortable: true })] : []));
     };
     draw();
     return el('div', { class: 'health-item', 'data-check': o.id }, [

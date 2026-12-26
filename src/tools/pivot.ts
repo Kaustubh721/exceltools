@@ -149,7 +149,7 @@ function renderResult(host: HTMLElement, sheet: SheetData, elapsedMs: number): v
 
   if (sheet.rows.length) {
     const view: SheetData = sheet.rows.length > PREVIEW_ROWS ? { ...sheet, rows: sheet.rows.slice(0, PREVIEW_ROWS) } : sheet;
-    host.append(createDataGrid(view));
+    host.append(createDataGrid(view, { formatted: true }));
   } else {
     host.append(el('div', { class: 'empty' }, ['No groups produced.']));
   }
