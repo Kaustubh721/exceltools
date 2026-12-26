@@ -1,6 +1,6 @@
 // Summary figures for each column of a table: how full it is, how many different
 // values it has, its range, and its total where a total means something.
-import { hintFromName } from './coltype';
+import { isMeasure } from './coltype';
 import { createSum } from './evidence';
 import { inferColumnKind } from './schema';
 import type { CellValue, ColumnKind, SheetData } from './types';
@@ -14,6 +14,8 @@ export interface ColumnStats {
    *  First and last in the alphabet says nothing about names, so not those. */
   min: CellValue;
   max: CellValue;
+  /** Whether the numbers are figures, not references or years. */
+  measure: boolean;
   /** Only for amounts and quantities: a sum of invoice numbers is noise. */
   total: number | null;
   /** The value seen most often, when any is seen twice. Not for figures. */
@@ -54,8 +56,8 @@ export function columnStats(sheet: SheetData, i: number): ColumnStats {
     }
     if (kind !== 'number' && count > 1 && count > (top?.count ?? 0)) top = { value, count };
   }
-  const adds = kind === 'number' && filled > 0 && !['identifier', 'label', 'date'].includes(hintFromName(sheet.headers[i]));
-  return { kind, filled, blank: sheet.rows.length - filled, unique: seen.size, min, max, total: adds ? sum.value() : null, top };
+  const measure = kind === 'number' && isMeasure(sheet.headers[i], seen.keys());
+  return { kind, filled, blank: sheet.rows.length - filled, unique: seen.size, min, max, measure, total: measure && filled > 0 ? sum.value() : null, top };
 }
 
 /** Same column name, read as another type elsewhere: a join on it finds nothing

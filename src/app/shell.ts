@@ -336,11 +336,16 @@ function wirePanelToggle(root: HTMLElement): void {
 
   // On a narrow screen the panel covers the work, so anything you do out there
   // is a request to get it out of the way.
-  root.querySelector('#content')!.addEventListener('pointerdown', () => {
+  const clear = (): void => {
     if (matchMedia(NARROW).matches && !shell.classList.contains('panel-collapsed')) {
       shell.classList.add('panel-collapsed');
       sync();
     }
+  };
+  root.querySelector('#content')!.addEventListener('pointerdown', clear);
+  // So is choosing a table or a column: what it does shows in the work.
+  root.querySelector('.app-panel')!.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('button.schema-open, button.schema-col')) clear();
   });
   // Widening the window turns the overlay back into a column; a panel the user
   // never asked to hide should come back with it.

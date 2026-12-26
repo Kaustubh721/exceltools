@@ -3,8 +3,8 @@
 // changed in the same line that shows their effect. Shared by the notebook and
 // the SQL tool, so the same file gets the same treatment in both.
 import { el, button, checkboxList } from './controls';
-import { createDataGrid, groupDigits, isMeasure, withPaise } from './datagrid';
-import { hintFromName, type NameHint } from '../core/coltype';
+import { createDataGrid, groupDigits, withPaise } from './datagrid';
+import { hintFromName } from '../core/coltype';
 import { toast } from './toast';
 import { typeOptions } from './source-setup';
 import { healthPanel } from './healthpanel';
@@ -53,9 +53,9 @@ export interface ManagerActions {
 const whole = (n: number): string => n.toLocaleString();
 
 /** As the rows below show it. */
-function show(v: CellValue, kind: ColumnKind, hint: NameHint = 'none', paise = false): string {
+function show(v: CellValue, kind: ColumnKind, measure = true, paise = false): string {
   if (v === null) return '–';
-  if (typeof v === 'number') return !isMeasure(hint) ? String(v) : paise ? withPaise(v) : groupDigits(v);
+  if (typeof v === 'number') return !measure ? String(v) : paise ? withPaise(v) : groupDigits(v);
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   return (kind === 'date' && showDate(v)) || v;
 }
@@ -189,16 +189,15 @@ export function openTableManager(host: HTMLElement, table: BaseTable, act: Manag
     rows.forEach((r, i) => {
       r.type.value = t.types[i];
       const c = columnStats(t.sheet, i);
-      const hint = hintFromName(headers[i]);
-      const paise = hint === 'amount' && [c.min, c.max, c.total].some((v) => typeof v === 'number' && !Number.isInteger(v));
+      const paise = hintFromName(headers[i]) === 'amount' && [c.min, c.max, c.total].some((v) => typeof v === 'number' && !Number.isInteger(v));
       const [filled, blank, unique, min, max, total, top] = r.cells;
       filled.textContent = whole(c.filled);
       blank.textContent = c.blank ? whole(c.blank) : '–';
       blank.classList.toggle('is-look', c.blank > 0);
       unique.replaceChildren(whole(c.unique), ...(c.unique === c.filled && c.filled > 1 ? [el('span', { class: 'tv-all' }, [' all'])] : []));
-      min.textContent = show(c.min, c.kind, hint, paise);
-      max.textContent = show(c.max, c.kind, hint, paise);
-      total.textContent = show(c.total, c.kind, hint, paise);
+      min.textContent = show(c.min, c.kind, c.measure, paise);
+      max.textContent = show(c.max, c.kind, c.measure, paise);
+      total.textContent = show(c.total, c.kind, c.measure, paise);
       top.replaceChildren(...(c.top ? [el('span', { class: 'tv-top', title: show(c.top.value, c.kind) }, [show(c.top.value, c.kind)]), el('span', { class: 'tv-all' }, [` × ${whole(c.top.count)}`])] : ['–']));
       for (const cell of r.cells) cell.classList.toggle('is-none', cell.textContent === '–');
 

@@ -371,11 +371,38 @@ were set side by side on the same GSTINs and amounts. In Plex, 1, l and I differ
 share one width without a setting, and "₹" is included. The files are unmodified, since
 the name "Plex" is reserved for those.
 
-Grids show values in one of two ways. A preview of a file (Convert, PDF, Merge, Clean,
-Dedupe) shows them as stored. A result is formatted to be read: commas, two decimals
-where any amount has paise, and "01 Apr 2025". References, codes and years get no
-commas. In both, numbers sit on the right, so a number held as text stands out. Copies
-and downloads always hold the raw values.
+Grids show values in one of two ways. Convert shows them as stored, because what the
+file will hold is the question there. Every other grid is set out to be read: commas,
+two decimals where any amount has paise, and "01 Apr 2025". In both, numbers sit on the
+right, so a number held as text stands out. Copies and downloads always hold the raw
+values.
+
+References, codes and years get no commas and no total. The column name decides, SAP's
+short names included. Where it says nothing, the values do (`isMeasure` in
+`core/coltype.ts`): whole numbers from 1950 to 2099 are years, and long numbers of one
+length are references. This is a guess. A count of 2,025 in a column with no telling
+name shows without its comma.
+
+There are six text sizes: 12, 13, 14, 16, 20 and 28. The privacy page alone has a larger
+title. Bold is for titles, main buttons, table headings and what needs a look. On a
+touch screen, boxes that take typing use 16, because an iPhone zooms in on anything
+smaller.
+
+## Decision 24 — What client files do that samples do not
+
+Files were made in the shape of an SAP vendor ledger, a Tally day book, GSTR-2B and a
+bank statement. They showed two faults that tidy samples had not.
+
+- **Headings in two rows.** GSTR-2B has "Invoice Details" over four columns, and
+  "Taxable Value" in the upper row alone. The title was taken as the heading, so the
+  amounts stayed as text. The two rows are now read as one set of names, only when
+  together they fill the columns and one alone does not. A merged file gets the full
+  names. Split, Clean and Dedupe keep both rows as they were.
+- **A total with no label.** SAP puts one at the foot, and it doubled the column total.
+  The health check now finds a row of figures alone that equals the rows above it.
+
+These are made-up files, not client files. The rules are strict so that a miss is more
+likely than a wrong change; the header row can be chosen by hand.
 
 ## Open risks carried into later phases
 

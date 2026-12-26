@@ -7,7 +7,7 @@ const col = (header: string, kind: ColumnKind, ...values: CellValue[]): SheetDat
 describe('figures for a column', () => {
   it('counts, ranges and adds amounts, without drift', () => {
     const c = columnStats(col('Amount', 'number', 0.1, 0.2, null, -5, 0.3, 0.1), 0);
-    expect(c).toEqual({ kind: 'number', filled: 5, blank: 1, unique: 4, min: -5, max: 0.3, total: -4.3, top: null });
+    expect(c).toEqual({ kind: 'number', filled: 5, blank: 1, unique: 4, min: -5, max: 0.3, measure: true, total: -4.3, top: null });
   });
 
   it('does not add up references, however numeric', () => {
@@ -23,7 +23,7 @@ describe('figures for a column', () => {
 
   it('handles dates, and a column with nothing in it', () => {
     expect(columnStats(col('D', 'date', '2025-04-15', '2025-04-01'), 0)).toMatchObject({ min: '2025-04-01', max: '2025-04-15', total: null, top: null });
-    expect(columnStats(col('Amount', 'number', null, null), 0)).toEqual({ kind: 'number', filled: 0, blank: 2, unique: 0, min: null, max: null, total: null, top: null });
+    expect(columnStats(col('Amount', 'number', null, null), 0)).toEqual({ kind: 'number', filled: 0, blank: 2, unique: 0, min: null, max: null, measure: true, total: null, top: null });
   });
 });
 

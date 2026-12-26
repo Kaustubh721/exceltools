@@ -952,10 +952,16 @@ function buildStack(
     const ref = `${numToCol(j + add)}1`;
     const i = ownerOf[j];
     const cell = i === -1 ? undefined : headerCells[i].get(plan.blocks[i].cols[j]);
-    if (cell) {
+    const from = i === -1 ? null : resolved[i];
+    if (from?.from.joined && (!cell || cellString(from.src, cell) !== h)) {
+      // Named in the row above, or in both: dressed like the names beside it.
+      const near = cell ?? [...headerCells[i].values()][0];
+      header += valueCell(ref, near ? from.style.xf(near.s) : 0, h, strings);
+      headerNames.push(escXml(h));
+    } else if (cell) {
       const r = resolved[i]!;
-      header += copyCell(r.src, cell, ref, r.style, strings);
       const text = cellString(r.src, cell);
+      header += copyCell(r.src, cell, ref, r.style, strings);
       headerNames.push(text === null ? '' : elements(text.replace(/<rPh[\s\S]*?<\/rPh>/g, ''), 't').map(inner).join(''));
     } else if (i === -1) {
       header += valueCell(ref, 0, h, strings);

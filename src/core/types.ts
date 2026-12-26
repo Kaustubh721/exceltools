@@ -43,6 +43,8 @@ export interface SheetOrigin {
   file?: File; // attached on the main thread; the worker reads it again on export
   sheetName: string;
   headerRow: number; // 1-based, as Excel numbers them
+  /** The names come from two rows, so the cells of `headerRow` are not all of it. */
+  joined?: true;
   firstCol: number; // 0-based sheet column of headers[0]
   rowNums: number[]; // 1-based source row of each entry in `rows`
   cols?: number[]; // 0-based sheet columns still present; absent = all

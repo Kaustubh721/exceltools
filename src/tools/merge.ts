@@ -146,7 +146,7 @@ function renderPreview(root: HTMLElement): void {
       `Preview — ${merged.headers.length} columns · ${merged.totalRows.toLocaleString()} rows` +
         (merged.totalRows > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
     ]));
-    host.append(createDataGrid(limit(merged)));
+    host.append(createDataGrid(limit(merged), { formatted: true }));
   } else {
     host.append(el('div', { class: 'sheet-meta' }, [
       `Will produce one .xlsx with ${loaded.length} sheet(s).`,

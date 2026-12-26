@@ -55,8 +55,8 @@ test('reads the tables out of a multi-page PDF and stacks them into one sheet', 
   await expect(page.locator('#preview .sheet-meta')).toContainText('4 rows');
   // The grid's first cell is its row number, so the data starts at index 1.
   const rows = await gridRows(page, '#preview', 5);
-  expect(rows[0]).toEqual(['1', 'statement p1', '01/04/2025', 'Opening Balance', '1000']);
-  expect(rows[1]).toEqual(['2', 'statement p1', '02/04/2025', 'NEFT ACME INDUSTRIES', '2500']);
+  expect(rows[0]).toEqual(['1', 'statement p1', '01/04/2025', 'Opening Balance', '1,000']);
+  expect(rows[1]).toEqual(['2', 'statement p1', '02/04/2025', 'NEFT ACME INDUSTRIES', '2,500']);
   expect(rows[2][1]).toBe('statement p2');
   // Accounting parentheses survive the round trip as a real negative number.
   expect(Number(rows[2][4])).toBe(-750);

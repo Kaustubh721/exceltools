@@ -20,7 +20,9 @@ import type { CellValue, ColType } from './types';
 const IDENTIFIER_WORDS = new Set(
   ('id ids code codes no nos num number ref reference gstin pan tan cin uin hsn sac account acct ' +
     'voucher vch invoice inv bill challan receipt cheque check serial sr sl pin zip phone mobile ' +
-    'contact tel fax key barcode sku part batch lot folio token irn ack').split(' '),
+    'contact tel fax key barcode sku part batch lot folio token irn ack utr po gl ' +
+    // As SAP heads them, in short and by field name.
+    'cocd bukrs plnt plant werks itm belnr ebeln ebelp lifnr kunnr matnr').split(' '),
 );
 
 /** Words that read as a person, party or place — never arithmetic. */
@@ -44,6 +46,9 @@ const AMOUNT_WORDS = new Set(
 
 export type NameHint = 'identifier' | 'label' | 'date' | 'amount' | 'none';
 
+/** Only when they are the whole name: "Rate per Item" is an amount. */
+const WHOLE_NAMES: Record<string, NameHint> = { per: 'date', item: 'identifier', line: 'identifier' };
+
 /**
  * What the column's *name* suggests, independent of its values.
  *
@@ -60,6 +65,7 @@ export function hintFromName(name: string): NameHint {
     .split(/[^A-Za-z]+/)
     .filter(Boolean)
     .map((w) => w.toLowerCase());
+  if (words.length === 1 && Object.hasOwn(WHOLE_NAMES, words[0])) return WHOLE_NAMES[words[0]];
 
   for (let i = words.length - 1; i >= 0; i--) {
     const w = words[i];
@@ -69,6 +75,41 @@ export function hintFromName(name: string): NameHint {
     if (LABEL_WORDS.has(w)) return 'label';
   }
   return 'none';
+}
+
+/**
+ * Whether a column of numbers is read as figures: with commas, and with a total.
+ * Company code 1,000 and year 2,025 are not. The name decides where it says
+ * something. Where it does not ("y", "PO", "EBELN"), the values do:
+ *  - every one is a whole number from 1950 to 2099, so they are years, unless all
+ *    are 2000. A count of 2025 without its comma is the smaller mistake.
+ *  - three or more differ, all with as many digits, and those are ten or more, or
+ *    six or more that start alike: 4500001234, 4500001235. Amounts vary in length.
+ */
+export function isMeasure(name: string, values: Iterable<CellValue>): boolean {
+  const hint = hintFromName(name);
+  if (hint !== 'none') return hint === 'amount';
+  const seen = new Set<number>();
+  let years = true;
+  let digits = 0; // -1 once two lengths are seen
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    if (typeof v !== 'number') continue;
+    if (!Number.isInteger(v) || v < 0) return true;
+    years &&= v >= 1950 && v <= 2099;
+    const len = String(v).length;
+    digits = digits === 0 || digits === len ? len : -1;
+    if (!years && digits === -1) return true;
+    if (seen.size < 3) seen.add(v);
+    min = Math.min(min, v);
+    max = Math.max(max, v);
+  }
+  if (!seen.size) return true;
+  if (years) return min === 2000 && max === 2000;
+  const half = 10 ** Math.floor(digits / 2);
+  const alike = Math.floor(min / half) === Math.floor(max / half);
+  return !(seen.size === 3 && (digits >= 10 || (digits >= 6 && alike)));
 }
 
 const isFilled = (v: CellValue | undefined): v is string | number | boolean => v !== null && v !== undefined && String(v).trim() !== '';

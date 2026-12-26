@@ -5,7 +5,7 @@
 // user widths persist for the session per column-set so re-renders keep them.
 // Shared by every tool that shows tabular results.
 import { escapeHtml } from './controls';
-import { hintFromName, type NameHint } from '../core/coltype';
+import { hintFromName, isMeasure } from '../core/coltype';
 import { showDate } from '../core/dates';
 import type { SheetData, CellValue } from '../core/types';
 
@@ -25,10 +25,10 @@ const savedWidths = new Map<string, number[]>();
 
 export interface DataGridOptions {
   /**
-   * For results, which are read: group digits (`1643552` is not readable), give
+   * For tables that are read: group digits (`1643552` is not readable), give
    * amounts the same decimals so that they line up, and show dates as
-   * "01 Apr 2025". Off by default, so that the previews of a file show its values
-   * exactly as stored. Display only — copies and exports use the raw values.
+   * "01 Apr 2025". Convert alone leaves it off, since its question is what the file
+   * will hold. Display only — copies and exports use the raw values.
    */
   formatted?: boolean;
   /**
@@ -78,7 +78,10 @@ export function createDataGrid(sheet: SheetData, opts: DataGridOptions = {}): HT
     return seen;
   });
   const hints = sheet.headers.map(hintFromName);
-  const grouped = hints.map((h, ci) => !!opts.formatted && numericCols[ci] && isMeasure(h));
+  const column = function* (ci: number): Generator<CellValue> {
+    for (const r of sheet.rows) yield r[ci];
+  };
+  const grouped = hints.map((_, ci) => !!opts.formatted && numericCols[ci] && isMeasure(sheet.headers[ci], column(ci)));
   // Every row, not a sample: one amount in paise anywhere sets the style for all.
   const paise = grouped.map((g, ci) => g && hints[ci] === 'amount' && sheet.rows.some((r) => typeof r[ci] === 'number' && !Number.isInteger(r[ci])));
   const dateCols = sheet.headers.map((_, ci) => {
@@ -314,9 +317,6 @@ export function groupDigits(n: number): string {
   }
   return m[1] + grouped + frac;
 }
-
-/** Company code 1,000 and year 2,025 are not amounts, so they get no commas. */
-export const isMeasure = (hint: NameHint): boolean => hint === 'amount' || hint === 'none';
 
 /** Two decimals at least: 500 above 1,000.25 reads as 500.00. */
 export function withPaise(n: number): string {

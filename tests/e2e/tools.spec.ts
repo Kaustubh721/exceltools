@@ -378,3 +378,26 @@ test('Split: a CSV can go into sheets too', async ({ page }) => {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Split & download workbook")')]);
   expect(XLSX.read(await readDownload(dl)).SheetNames).toEqual(['HR', 'IT']);
 });
+
+test('GSTR-2B: headings in two rows give one set of names, in the app and in the merged file', async ({ page }) => {
+  const gstr = (inv: string) =>
+    xlsxBase64([
+      ['Goods and Services Tax - GSTR-2B', null, null, null, null, null],
+      ['GSTIN of supplier', 'Invoice Details', null, 'Taxable Value', 'Tax Amount', null],
+      [null, 'Invoice number', 'Invoice Date', null, 'Central Tax', 'State Tax'],
+      ['27AABCI1000Q1Z5', inv, '01/04/2025', 1000, 90, 90],
+      ['27AABCI1001Q1Z5', `${inv}B`, '02/04/2025', 2000.5, 180, 180],
+    ]);
+  await page.goto('/#/tool/merge');
+  await dropXlsx(page, '.dropzone', 'april.xlsx', gstr('A1'));
+  await dropXlsx(page, '.dropzone', 'may.xlsx', gstr('M1'));
+  await expect(page.locator('.file-row')).toHaveCount(2);
+  await expect(page.locator('.grid-header .grid-cell')).toHaveText(['#', 'Source', 'GSTIN of supplier', 'Invoice number', 'Invoice Date', 'Taxable Value', 'Central Tax', 'State Tax']);
+  expect((await gridRows(page, '#content')).map((r) => r[5])).toEqual(['1,000.00', '2,000.50', '1,000.00', '2,000.50']);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Merge & download")')]);
+  const book = XLSX.read(await readFile((await file.path())!));
+  const out = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]], { header: 1 });
+  expect(out[0]).toEqual(['Source', 'GSTIN of supplier', 'Invoice number', 'Invoice Date', 'Taxable Value', 'Central Tax', 'State Tax']);
+  expect(out).toHaveLength(5);
+  expect(out[2][4]).toBe(2000.5);
+});

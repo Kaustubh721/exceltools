@@ -4,7 +4,7 @@
 // arithmetic, never into it. Reading an invoice number as text costs nothing;
 // reading it as a number destroys leading zeros and invites a meaningless total.
 import { describe, it, expect } from 'vitest';
-import { detectColumn, detectColumnType, hintFromName, sanitizeColumnName, sanitizeColumnNames } from '../../src/core/coltype';
+import { detectColumn, detectColumnType, hintFromName, sanitizeColumnName, sanitizeColumnNames, isMeasure } from '../../src/core/coltype';
 
 const col = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i) as never);
 
@@ -166,5 +166,20 @@ describe('hintFromName — the head noun decides', () => {
     expect(hintFromName('Balance Account')).toBe('identifier');
     expect(hintFromName('Date of Invoice')).toBe('identifier');
     expect(hintFromName('Invoice Date')).toBe('date');
+  });
+});
+
+describe('whether numbers are figures', () => {
+  it('goes by the name where it says something', () => {
+    expect(isMeasure('Amount', [2024, 2025])).toBe(true);
+    expect(['Company Code', 'Cocd', 'Plnt', 'Per', 'PO', 'Year', 'Item'].map((n) => isMeasure(n, [1000, 7]))).toEqual(Array(7).fill(false));
+    expect(isMeasure('Rate per Item', [1000, 7])).toBe(true);
+  });
+  it('goes by the values where it does not', () => {
+    expect(isMeasure('y', [2025, 2024, null])).toBe(false);
+    expect(isMeasure('x', [4500000001, 4500000002, 4500000019])).toBe(false);
+    expect(isMeasure('x', [400100, 400110, 400120])).toBe(false);
+    // Round budgets of one length, a mixed column, paise and a loss are figures.
+    for (const v of [[100000, 250000, 400000], [1500, 2000], [2025.5], [-2025], [1234567890], [2025, 45], [2000]]) expect(isMeasure('x', v)).toBe(true);
   });
 });

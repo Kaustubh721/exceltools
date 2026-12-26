@@ -5,8 +5,9 @@
 // Each check says which rows, and why each one is there. A check that found
 // nothing says so, and one that could not be made says why: silence would read
 // as a pass. The limits are set to stay quiet. A list of 900 rows is not read.
-import { hintFromName } from './coltype';
+import { hintFromName, isMeasure } from './coltype';
 import { showDate } from './dates';
+import { createSum } from './evidence';
 import { figure, type PrepStep } from './prepare';
 import { inferColumnKind } from './schema';
 import { pickRows } from './transform';
@@ -137,6 +138,43 @@ export function* healthChecks(sheet: SheetData, opts: HealthOptions = {}): Gener
       const values = new Set(mine.map((i) => same(rows[i][c])));
       if (mention === mine.length) steps.push({ do: 'rows', keep: false, col: c, test: 'contains', value: 'total' });
       else for (const value of values) steps.push({ do: 'rows', keep: false, col: c, test: 'is', value });
+    }
+    // SAP and others put the total at the foot with nothing to say so: figures
+    // alone, equal to what stands above them.
+    const figures = columns.filter((c) => kinds[c] === 'number' && isMeasure(headers[c], rows.map((r) => r[c])));
+    const above = figures.map(() => ({ all: createSum(), part: createSum() }));
+    const bare: number[] = [];
+    let since = 0; // rows of data since the last total
+    let data = 0;
+    rows.forEach((r, i) => {
+      if (extra.has(i) || !filled[i]) return;
+      const bareRow = filled[i] <= usual / 2 && columns.every((c) => blank(r[c]) || typeof r[c] === 'number');
+      const adds = !bareRow ? [] : figures.filter((c, k) => {
+        const v = r[c];
+        const near = (n: number): boolean => typeof v === 'number' && v !== 0 && Math.abs(v - n) < 0.005 + Math.abs(n) * 1e-12;
+        return (since > 1 && near(above[k].part.value())) || (data > 1 && near(above[k].all.value()));
+      });
+      if (adds.length) {
+        bare.push(i);
+        extra.add(i);
+        hits.push({ row: i, why: `${headers[adds[0]]} is the total of the rows above` });
+        for (const a of above) a.part = createSum();
+        since = 0;
+        return;
+      }
+      since++;
+      data++;
+      figures.forEach((c, k) => {
+        if (typeof r[c] !== 'number') return;
+        above[k].all.add(r[c]);
+        above[k].part.add(r[c]);
+      });
+    });
+    if (bare.length) {
+      totals += bare.length;
+      const only = new Set(bare);
+      const col = columns.find((c) => rows.every((r, i) => (!filled[i] || (extra.has(i) && !only.has(i)) ? true : blank(r[c]) === only.has(i))));
+      if (col !== undefined) steps.push({ do: 'rows', keep: false, col, test: 'blank', value: '' });
     }
     const names = headers.map((h, i) => new Set([same(h), same(opts.from?.[i] ?? h)]));
     let headings = 0;

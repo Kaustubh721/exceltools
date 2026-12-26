@@ -57,6 +57,21 @@ describe('health check', () => {
     expect(why(check(make(HEADS, rows)).references)).toEqual(['8: Same Bill No and Vendor Code as row 71', '71: Same Bill No and Vendor Code as row 8']);
   });
 
+  it('finds a total at the foot that is not called one, and the step takes it out', () => {
+    const rows = register();
+    const sum = (r: CellValue[][]): number => r.reduce((n, x) => n + Number(x[5]), 0);
+    const foot = (n: number): CellValue[] => [null, null, null, null, null, n, null];
+    const s = make(HEADS, [...rows, foot(sum(rows))]);
+    const o = check(s).extra;
+    expect(why(o)).toEqual(['62: Amount is the total of the rows above']);
+    expect(runSteps(s, o.steps).sheet.rows).toHaveLength(60);
+    // Subtotals, then the total of all.
+    const parts = make(HEADS, [...rows.slice(0, 20), foot(sum(rows.slice(0, 20))), ...rows.slice(20), foot(sum(rows.slice(20))), foot(sum(rows))]);
+    expect(why(check(parts).extra).map((w) => w.split(':')[0])).toEqual(['22', '63', '64']);
+    // A lone figure that adds up to nothing is a row with blanks, not a total.
+    expect(check(make(HEADS, [...rows, foot(123)])).extra.state).toBe('clear');
+  });
+
   it('lists the numbers missing from a series', () => {
     const rows = register().filter((_, i) => ![9, 10, 40].includes(i));
     const o = check(make(HEADS, rows)).gaps;

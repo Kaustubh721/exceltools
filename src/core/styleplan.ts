@@ -28,7 +28,7 @@ export interface StackBlock {
   label: string; // value for the "Source" column
   /** Source column (0-based, absolute) behind each output column; -1 = none. */
   cols: number[];
-  from: { file: File; sheetName: string; headerRow: number; rowNums: number[]; edits?: SheetOrigin['edits'] } | null;
+  from: { file: File; sheetName: string; headerRow: number; joined?: true; rowNums: number[]; edits?: SheetOrigin['edits'] } | null;
   /** Values, only when there is no formatted source to copy from. */
   rows: CellValue[][] | null;
 }
@@ -83,11 +83,11 @@ export function planStack(inputs: NamedSheet[], addSource: boolean): SheetPlan {
     blocks: inputs.map(({ source, sheet }, i): StackBlock => {
       const o = usableOrigin(sheet);
       if (!o) return { label: source, cols: colIndex[i], from: null, rows: sheet.rows };
-      const { file, sheetName, headerRow, rowNums, firstCol, cols, edits } = o;
+      const { file, sheetName, headerRow, joined, rowNums, firstCol, cols, edits } = o;
       return {
         label: source,
         cols: colIndex[i].map((c) => (c === -1 ? -1 : cols ? cols[c] : c + firstCol)),
-        from: { file, sheetName, headerRow, rowNums, edits },
+        from: { file, sheetName, headerRow, joined, rowNums, edits },
         rows: null,
       };
     }),

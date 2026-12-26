@@ -145,7 +145,7 @@ function renderResult(root: HTMLElement, input: SheetData, result: CleanResult, 
         (result.sheet.totalRows > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
     ]),
   );
-  if (view.rows.length) host.append(createDataGrid(view));
+  if (view.rows.length) host.append(createDataGrid(view, { formatted: true }));
 }
 
 function msg(e: unknown): string {
