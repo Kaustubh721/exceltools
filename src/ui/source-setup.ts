@@ -1,5 +1,6 @@
 // Setup card for one detected Excel Table: rename the table, include/rename/type
 // each column, or skip type detection (import as text). Emits a live SourceSpec.
+import { claim, type Naming } from '../core/tablename';
 import { el } from './controls';
 import { buildDefaultSpec } from '../core/source';
 import type { TableDef, SourceSpec, ColType } from '../core/types';
@@ -26,13 +27,14 @@ export interface SourceSetup {
    *  register unconditionally, so a workbook with six of them gave you six
    *  whether you wanted them or not. */
   isIncluded: () => boolean;
+  nameInput: HTMLInputElement;
 }
 
 /** Build an editable setup card for a table. Reads live values via getSpec(). */
-export function tableSetupCard(def: TableDef): SourceSetup {
+export function tableSetupCard(def: TableDef, name = def.name): SourceSetup {
   const spec = buildDefaultSpec(def);
 
-  const nameInput = el('input', { class: 'field-input', value: spec.name }) as HTMLInputElement;
+  const nameInput = el('input', { class: 'field-input', value: name, 'aria-label': `Table name for ${def.name}` }) as HTMLInputElement;
 
   const skip = el('input', { type: 'checkbox', class: 'stage-skip' }) as HTMLInputElement;
   const skipLabel = el('label', { class: 'checkbox' }, [skip, el('span', {}, ['Skip type detection — import as text'])]);
@@ -83,7 +85,7 @@ export function tableSetupCard(def: TableDef): SourceSetup {
   ]);
 
   const getSpec = (): SourceSpec => ({
-    name: nameInput.value.trim() || def.name,
+    name: nameInput.value.trim() || name,
     skipTypeDetection: skip.checked,
     columns: colRows.map((r) => ({
       source: r.source,
@@ -98,5 +100,20 @@ export function tableSetupCard(def: TableDef): SourceSetup {
   const applyInclude = () => card.classList.toggle('is-excluded', !includeTable.checked);
   includeTable.addEventListener('change', applyInclude);
 
-  return { el: card, def, getSpec, isIncluded: () => includeTable.checked };
+  return { el: card, def, nameInput, getSpec, isIncluded: () => includeTable.checked };
+}
+
+/**
+ * Keep each box showing the name its table will be registered under. What is
+ * typed is put into the form the language takes, and made different from the
+ * others, as soon as the box is left.
+ */
+export function keepNames(inputs: HTMLInputElement[], naming: Naming, taken: string[]): void {
+  for (const input of inputs) {
+    const first = input.value;
+    input.addEventListener('change', () => {
+      const others = inputs.filter((x) => x !== input).map((x) => x.value);
+      input.value = claim(naming(input.value.trim() || first), new Set([...taken, ...others]));
+    });
+  }
 }

@@ -194,16 +194,4 @@ export async function listVariables(): Promise<PyVariable[]> {
   });
 }
 
-/** Sanitise a label into a valid Python identifier. */
-export function pyIdent(label: string, used: Set<string>): string {
-  let base = label.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase();
-  if (!base || /^\d/.test(base)) base = 't_' + base;
-  base = base.slice(0, 50) || 'table';
-  let name = base;
-  let n = 2;
-  while (used.has(name)) name = `${base}_${n++}`;
-  used.add(name);
-  return name;
-}
-
 export type { CellValue };

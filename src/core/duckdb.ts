@@ -6,6 +6,7 @@
 //
 // This whole module (and the ~multi-MB wasm) is loaded on demand — it is only
 // imported when a Tier-2 tool is opened, keeping the light tools tiny.
+import { claim, sqlName } from './tablename';
 import * as duckdb from '@duckdb/duckdb-wasm';
 import mvp_wasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url';
 import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url';
@@ -35,16 +36,7 @@ async function getDB(): Promise<duckdb.AsyncDuckDB> {
 }
 
 /** Turn an arbitrary label into a safe, unique SQL identifier. */
-export function tableIdent(label: string, used: Set<string>): string {
-  let base = label.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-  if (!base || /^\d/.test(base)) base = 't_' + base;
-  base = base.toLowerCase().slice(0, 60) || 'sheet';
-  let name = base;
-  let n = 2;
-  while (used.has(name)) name = `${base}_${n++}`;
-  used.add(name);
-  return name;
-}
+export const tableIdent = (label: string, used: Set<string>): string => claim(sqlName(label), used);
 
 /**
  * Load a sheet as a table. Returns the column names used, which differ from the

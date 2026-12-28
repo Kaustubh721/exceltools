@@ -15,11 +15,12 @@ import { createCodeEditor, type CodeEditor } from '../ui/codeeditor';
 import { createSourceBar } from '../ui/toolchrome';
 import { openDataPanel, setCrumb, setHelpExtra, setAppStatus } from '../app/shell';
 import { tableActions, imageActions } from '../ui/resultactions';
-import { tableSetupCard, type SourceSetup } from '../ui/source-setup';
+import { keepNames, tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { headerField } from '../ui/headerpick';
 import { parseFile, serializeWorkbook } from '../core/parser';
 import { pickColumns, typesOf } from '../core/source';
 import { buildBase, setupOf, tableSteps, tableTallies, type BaseTable, type BaseOptions, type TableSetup } from '../core/prepare';
+import { claim, nameTables, pyName, sourceLabel, type NameSource } from '../core/tablename';
 import { checkResult } from '../core/sanity';
 import { sanityBlock } from '../ui/sanity';
 import { closeTableView, leaveTableView, markOpenTable, openTableManager, showColumn } from '../ui/tablemanager';
@@ -43,7 +44,7 @@ const AUTOSAVE_MS = 800;
 interface PendingSheet {
   sheet: SheetData;
   source: string;
-  defaultName: string;
+  from: NameSource;
 }
 
 interface CellView {
@@ -241,8 +242,7 @@ async function addFiles(files: File[]): Promise<void> {
       if (wb.tables.length) readTables.push(...wb.tables);
       else
         for (const sheet of wb.sheets) {
-          const name = wb.sheets.length > 1 ? `${file.name}_${sheet.name}` : file.name;
-          readSheets.push({ sheet, source: file.name, defaultName: name });
+          readSheets.push({ sheet, source: file.name, from: { file: file.name, ...(wb.sheets.length > 1 && { sheet: sheet.name }) } });
         }
     } catch (e) {
       if (state.loadToken !== token) return;
@@ -265,15 +265,28 @@ function renderSetup(): void {
   host.innerHTML = '';
   if (!state.pendingTables.length && !state.pendingSheets.length) return;
 
-  // A restored notebook expects its tables by name; offer those names in order
-  // so re-adding the files takes one click rather than careful retyping.
+  // A restored notebook expects its tables by name. A sheet that would have that
+  // name anyway takes it; the names left over are offered in order, so re-adding
+  // the files takes one click rather than careful retyping.
   const wanted = state.expectedTables.filter((t) => !state.registered.some((r) => r.name === t));
 
+  const taken = state.registered.map((r) => r.name);
+  const sources = [
+    ...state.pendingSheets.map((p) => p.from),
+    ...state.pendingTables.map((def): NameSource => ({ file: def.source?.fileName ?? '', sheet: def.sheetName, table: def.name })),
+  ];
+  // An Excel Table keeps the name an older notebook knew it by.
+  const known = sources.map((x) => (x.table !== undefined && wanted.includes(pyName(x.table)) ? pyName(x.table) : undefined));
+  const plain = nameTables(sources, pyName, taken, known);
+  const left = wanted.filter((w) => !plain.includes(w));
+  const fixed = plain.map((n, i) => (wanted.includes(n) ? n : i < state.pendingSheets.length ? left.shift() : undefined));
+  const names = nameTables(sources, pyName, taken, fixed);
   const sheetRows = state.pendingSheets.map((p, i) => {
     const include = el('input', { type: 'checkbox', class: 'stage-include' }) as HTMLInputElement;
     include.checked = true;
     const name = el('input', { class: 'field-input col-name' }) as HTMLInputElement;
-    name.value = wanted[i] ?? p.defaultName.replace(/\.[^.]+$/, '');
+    name.value = names[i];
+    name.setAttribute('aria-label', `Table name for ${sourceLabel(p.from)}`);
     const meta = el('span', { class: 'file-meta' });
     const headHost = el('span');
     const showHeader = () => {
@@ -288,13 +301,15 @@ function renderSetup(): void {
     showHeader();
     const row = el('div', { class: 'col-row sheet-stage-row' }, [
       el('label', { class: 'checkbox' }, [include, el('span', { class: 'col-src' }, [p.source + (p.sheet.name !== p.source ? ` › ${p.sheet.name}` : '')])]),
-      name,
+      el('span', { class: 'name-as' }, [el('span', { class: 'name-as-pre' }, ['df_']), name]),
       headHost,
       meta,
     ]);
     return { p, include, name, row };
   });
-  const setups: SourceSetup[] = state.pendingTables.map((def) => tableSetupCard(def));
+  const setups: SourceSetup[] = state.pendingTables.map((def, i) => tableSetupCard(def, names[state.pendingSheets.length + i]));
+  // Someone who types "df_sales" means the name the code will use.
+  keepNames([...sheetRows.map((r) => r.name), ...setups.map((s) => s.nameInput)], (v) => pyName(v.replace(/^df_/i, '')), taken);
 
   const countSelected = (): number =>
     sheetRows.filter((r) => r.include.checked).length + setups.filter((x) => x.isIncluded()).length;
@@ -307,7 +322,7 @@ function renderSetup(): void {
       const used = new Set(state.registered.map((r) => r.name));
       for (const r of sheetRows) {
         if (!r.include.checked) continue;
-        const name = pyMod.pyIdent(r.name.value.trim() || r.p.defaultName, used);
+        const name = claim(pyName(r.name.value), used);
         // Same cleaning and type detection a native Excel Table gets, so the
         // answer does not depend on how the client happened to save the file.
         const raw = { ...r.p.sheet, headers: sanitizeColumnNames(r.p.sheet.headers.map(String)) };
@@ -318,7 +333,7 @@ function renderSetup(): void {
       for (const s of setups) {
         if (!s.isIncluded()) continue;
         const spec = s.getSpec();
-        const name = pyMod.pyIdent(spec.name, used);
+        const name = claim(pyName(spec.name), used);
         const base = setUp(name, pickColumns(s.def, spec), { types: typesOf(spec), quiet: spec.skipTypeDetection });
         await pyMod.registerPyTable(name, base.sheet);
         state.registered.push(base);
@@ -505,7 +520,8 @@ function manageTable(tableName: string): void {
     from: 'notebook',
     others: state.registered.filter((_, i) => i !== at),
     columnNames: sanitizeColumnNames,
-    tableName: (asked) => pyIdentLocal(asked, tableName),
+    // Its own name stays free to it.
+    tableName: (asked) => claim(pyName(asked), new Set(state.registered.map((r) => r.name).filter((n) => n !== tableName))),
     apply: async (next) => {
       const pyMod = await import('../core/python');
       if (next.name !== tableName) await pyMod.dropPyTable(tableName);
@@ -540,17 +556,6 @@ async function removeTable(name: string): Promise<void> {
   refreshPlaceholders();
   updateEmptyState();
   toast(`"${name}" removed.`, 'info', 4000);
-}
-
-/** Rename that leaves the table's own current name available to itself. */
-function pyIdentLocal(label: string, current: string): string {
-  const used = new Set(state.registered.map((r) => r.name).filter((n) => n !== current));
-  const base = label.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'table';
-  const start = /^\d/.test(base) ? `t_${base}` : base;
-  let name = start;
-  let n = 2;
-  while (used.has(name)) name = `${start}_${n++}`;
-  return name;
 }
 
 // ---- toolbar ----------------------------------------------------------------

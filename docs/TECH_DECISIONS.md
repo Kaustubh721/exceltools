@@ -404,6 +404,20 @@ bank statement. They showed two faults that tidy samples had not.
 These are made-up files, not client files. The rules are strict so that a miss is more
 likely than a wrong change; the header row can be chosen by hand.
 
+## Decision 25 — A table is named after its sheet
+
+In SQL and the notebook, every sheet of a workbook was offered the file's name, so two
+sheets became `by_product_sales` and `by_product_sales_2`. Nobody can tell from that
+which is which. The rule now, in `core/tablename.ts`:
+
+- The sheet's own name, when the file has more than one sheet.
+- File and sheet, when the sheet's name says nothing ("Sheet3") or is already in use.
+- The file's name, when it has one sheet.
+
+The box shows the name exactly as it will be registered. A sheet called "Order" becomes
+`order_table`, because SQL does not take `order` without quotes. Names saved in a query
+or a notebook are kept.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,
