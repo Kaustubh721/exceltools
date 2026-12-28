@@ -152,6 +152,13 @@ export function explainPythonError(raw: string, ctx: ExplainContext = {}): Expla
     }
     case 'NameError': {
       const name = quoted(message) ?? '';
+      const meant = ctx.names?.find((n) => n.toLowerCase() === name.toLowerCase());
+      if (meant) {
+        return at({
+          title: `"${name}" is spelt "${meant}" here.`,
+          hint: 'Python treats capital and small letters as different. Change the name to match, then run this step again.',
+        });
+      }
       return at({
         title: `"${name}" hasn't been created yet.`,
         hint:

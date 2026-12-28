@@ -46,23 +46,23 @@ async function run(page: Page, code: string, i = 0): Promise<{ text: string; row
 test('values arrive as the file has them', async ({ page }) => {
   await open(page, register('1,00,000'));
   // One row past 200 written as Indian text, and one blank.
-  expect((await run(page, 'df_reg["Amount"].sum(), int(df_reg["Amount"].isna().sum())')).text).toContain('(102980.0, 1)');
-  expect((await run(page, 'df_reg["Inv Date"].dt.month.value_counts()')).rows).toEqual([['4', '230'], ['5', '70']]);
+  expect((await run(page, 'df_Reg["Amount"].sum(), int(df_Reg["Amount"].isna().sum())')).text).toContain('(102980.0, 1)');
+  expect((await run(page, 'df_Reg["Inv Date"].dt.month.value_counts()')).rows).toEqual([['4', '230'], ['5', '70']]);
   // "Yes" is still "Yes".
-  expect((await run(page, 'len(df_reg[df_reg["Filed"] == "Yes"])')).text).toContain('150');
+  expect((await run(page, 'len(df_Reg[df_Reg["Filed"] == "Yes"])')).text).toContain('150');
   await expect(page.locator('.schema-col', { hasText: 'Inv Date' })).toContainText('date');
   await expect(page.locator('.schema-look')).toHaveCount(0);
 });
 
 test('every kind of result shows, and shows as data', async ({ page }) => {
   await open(page, register(10));
-  expect((await run(page, 'df_reg.head(2)[["Vendor", "Inv Date"]]')).rows).toEqual([['V0', '01 Apr 2025'], ['V1', '02 Apr 2025']]);
-  expect((await run(page, '{"total": df_reg["Days"].sum(), "last": df_reg["Inv Date"].max()}')).rows).toEqual([['total', '44850'], ['last', '2025-05-10']]);
-  expect((await run(page, 'df_reg.groupby("Vendor")["Vendor"].count()')).rows).toEqual([['V0', '100'], ['V1', '100'], ['V2', '100']]);
+  expect((await run(page, 'df_Reg.head(2)[["Vendor", "Inv Date"]]')).rows).toEqual([['V0', '01 Apr 2025'], ['V1', '02 Apr 2025']]);
+  expect((await run(page, '{"total": df_Reg["Days"].sum(), "last": df_Reg["Inv Date"].max()}')).rows).toEqual([['total', '44850'], ['last', '2025-05-10']]);
+  expect((await run(page, 'df_Reg.groupby("Vendor")["Vendor"].count()')).rows).toEqual([['V0', '100'], ['V1', '100'], ['V2', '100']]);
   expect((await run(page, 'pd.DataFrame({"r": [1.0, float("inf")], "acct": [1, 12345678901234567]})')).rows).toEqual([['1', '1'], ['inf', '12345678901234567']]);
-  expect((await run(page, 'df_reg["Days"].mean()')).text).toMatch(/Value\s+149\.5/i);
+  expect((await run(page, 'df_Reg["Days"].mean()')).text).toMatch(/Value\s+149\.5/i);
   expect((await run(page, 'print("one")\nprint("two")')).text).toMatch(/one\ntwo/);
-  const shown = await run(page, 'display(df_reg.head(1))\ndisplay(df_reg.tail(1))');
+  const shown = await run(page, 'display(df_Reg.head(1))\ndisplay(df_Reg.tail(1))');
   expect(shown.rows).toHaveLength(2);
   // A cell cannot break the notebook by reusing a name it depends on.
   await run(page, 'json = 1\ntables = 2');
@@ -72,7 +72,7 @@ test('every kind of result shows, and shows as data', async ({ page }) => {
 test('a column that cannot be read safely is flagged, and can be settled', async ({ page }) => {
   await open(page, register('N/A'));
   await expect(page.locator('.schema-look')).toHaveText('1 to check');
-  await run(page, 'df_reg["Days"].sum()');
+  await run(page, 'df_Reg["Days"].sum()');
   await page.locator('.schema-open').click();
   const amount = page.locator('[data-column="Amount"]');
   await expect(amount.locator('.tv-note')).toContainText('"Amount" is mostly figures, but 1 value is not, such as "N/A"');
@@ -85,13 +85,13 @@ test('a column that cannot be read safely is flagged, and can be settled', async
   await page.click('button:has-text("Back to notebook")');
   // The result above was made from the old table.
   await expect(cell(page).locator('.nb-stale')).toHaveText('Your data has changed since this ran. Run it again.');
-  expect((await run(page, 'df_reg["Amount"].sum()')).text).toContain('2980.0');
+  expect((await run(page, 'df_Reg["Amount"].sum()')).text).toContain('2980.0');
   await expect(cell(page).locator('.nb-stale')).toBeEmpty();
 });
 
 test('Run all gives the same answer twice, and old results are marked', async ({ page }) => {
   await open(page, register(10));
-  await cell(page).locator('.ce-input').fill('df_reg["Days"] *= 2\nleft_over = 1\ndf_reg["Days"].sum()');
+  await cell(page).locator('.ce-input').fill('df_Reg["Days"] *= 2\nleft_over = 1\ndf_Reg["Days"].sum()');
   const all = page.locator('.nb-toolbar button:has-text("Run all")');
   for (let i = 0; i < 2; i++) {
     await all.click();
@@ -108,7 +108,7 @@ test('Run all gives the same answer twice, and old results are marked', async ({
 
 test('Export is checked against the notebook, and dates reach Excel as dates', async ({ page }) => {
   await open(page, register(10));
-  await run(page, 'df_reg.groupby("Inv Date", as_index=False)["Days"].sum()');
+  await run(page, 'df_Reg.groupby("Inv Date", as_index=False)["Days"].sum()');
   const exportNow = () => page.locator('.nb-toolbar button:has-text("Export")').click();
   const [dl] = await Promise.all([page.waitForEvent('download'), exportNow()]);
   await expect(page.locator('#nbchecks .checks-status')).toHaveText('All agree');

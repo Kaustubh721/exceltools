@@ -404,6 +404,20 @@ bank statement. They showed two faults that tidy samples had not.
 These are made-up files, not client files. The rules are strict so that a miss is more
 likely than a wrong change; the header row can be chosen by hand.
 
+## Decision 25 — A table is named after its file and sheet
+
+In SQL and the notebook, every sheet of a workbook was offered the file's name, so two
+sheets became `by_product_sales` and `by_product_sales_2`. Nobody can tell from that
+which is which. The rule now, in `core/tablename.ts`, is file and sheet, with a capital
+on each word: `By_Product_Sales_GLs`. A file with one sheet gives the file's name alone,
+and so does a sheet that has the file's name. An Excel Table gives its own name in place
+of the sheet's.
+
+The box shows the name exactly as it will be registered, and a name that is typed keeps
+its capitals. SQL ignores capitals and Python does not, so two names that differ only in
+capitals are never given out. A table called "Order" becomes `Order_table`, because SQL
+does not take `order` without quotes. Names saved in a query or a notebook are kept.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

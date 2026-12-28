@@ -24,12 +24,15 @@ export interface TableListOptions {
 
 const plural = (n: number, one: string): string => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
 
+/** A long name wraps after an underscore, not in the middle of a word. */
+const breakable = (name: string): (Node | string)[] => name.split(/(?<=_)/).flatMap((part, i) => (i ? [el('wbr'), part] : [part]));
+
 export function tableList(tables: ListedTable[], o: TableListOptions): HTMLElement[] {
   const blocks = tables.map((t) => {
     const removed = t.base ? t.base.raw.rows.length - t.base.sheet.rows.length : 0;
     const looks = t.base?.notes.length ?? 0;
     const text = [
-      el('span', { class: 'schema-name' }, [t.label ?? t.name]),
+      el('span', { class: 'schema-name' }, breakable(t.label ?? t.name)),
       el('span', { class: 'schema-meta' }, [`${plural(t.rows, 'row')} · ${plural(t.columns.length, 'column')}`]),
       ...(t.base?.steps.length ? [el('span', { class: 'schema-done' }, [`Cleaned${removed ? `, ${plural(removed, 'row')} removed` : ''}`])] : []),
       ...(looks ? [el('span', { class: 'schema-look' }, [`${looks} to check`])] : []),

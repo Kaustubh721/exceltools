@@ -7,7 +7,7 @@ import { toast } from '../ui/toast';
 import { openDataPanel, closeDataPanel } from '../app/shell';
 import { el, button, selectField } from '../ui/controls';
 import { createSourceBar } from '../ui/toolchrome';
-import { tableSetupCard, type SourceSetup } from '../ui/source-setup';
+import { keepNames, tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { headerField } from '../ui/headerpick';
 import { parseFile } from '../core/parser';
 import { buildDefaultSpec, pickColumns, typesOf } from '../core/source';
@@ -21,6 +21,7 @@ import { buildSheet } from '../ui/deliver';
 import { savedList, savedOn } from '../ui/saved';
 import { keepSetup, matchTables, refit, savedQueries, type SavedQuery } from '../core/savedquery';
 import { withHeader } from '../core/header';
+import { nameTables, sourceLabel, sqlName, type NameSource } from '../core/tablename';
 import type { SheetData, ExportFormat, TableDef } from '../core/types';
 
 const PREVIEW_ROWS = 5000;
@@ -35,7 +36,7 @@ type Table = BaseTable & { made?: { sql: string; reads: string[] }; file?: Pendi
 interface PendingSheet {
   sheet: SheetData;
   source: string;
-  defaultName: string;
+  from: NameSource;
   /** The table of the saved query this sheet looks like. */
   as?: string;
   /** Columns the user left out of it. */
@@ -136,8 +137,7 @@ async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
         pendingTables.push(...wb.tables);
       } else {
         for (const sheet of wb.sheets) {
-          const label = wb.sheets.length > 1 ? `${file.name}_${sheet.name}` : file.name;
-          pendingSheets.push({ sheet, source: file.name, defaultName: label });
+          pendingSheets.push({ sheet, source: file.name, from: { file: file.name, ...(wb.sheets.length > 1 && { sheet: sheet.name }) } });
         }
       }
     } catch (e) {
@@ -159,14 +159,17 @@ function renderSetup(root: HTMLElement): void {
   host.innerHTML = '';
   if (!pendingTables.length && !pendingSheets.length) return;
 
+  const taken = tables.map((t) => t.name);
+  const names = nameTables([...pendingSheets.map((p) => p.from), ...pendingTables.map(tableSource)], sqlName, taken, pendingSheets.map((p) => p.as));
+
   // Plain sheets: one compact row each — include + name.
-  const sheetRows = pendingSheets.map((p) => {
+  const sheetRows = pendingSheets.map((p, i) => {
     const include = el('input', { type: 'checkbox' }) as HTMLInputElement;
     // With a saved query in use, a sheet it does not know is usually a notes tab.
     include.checked = !work || p.as !== undefined;
     const name = el('input', { class: 'field-input col-name' }) as HTMLInputElement;
-    name.value = p.as ?? p.defaultName.replace(/\.[^.]+$/, '');
-    name.setAttribute('aria-label', `Table name for ${p.source}`);
+    name.value = names[i];
+    name.setAttribute('aria-label', `Table name for ${sourceLabel(p.from)}`);
     const meta = el('span', { class: 'file-meta' });
     const headHost = el('span');
     const showHeader = () => {
@@ -189,7 +192,8 @@ function renderSetup(root: HTMLElement): void {
   });
 
   // Excel Tables: full setup cards (columns + types).
-  const setups: SourceSetup[] = pendingTables.map((def) => tableSetupCard(def));
+  const setups: SourceSetup[] = pendingTables.map((def, i) => tableSetupCard(def, names[pendingSheets.length + i]));
+  keepNames([...sheetRows.map((r) => r.name), ...setups.map((s) => s.nameInput)], sqlName, taken);
 
   const total = sheetRows.length + setups.length;
   const registerBtn = button(`Register ${total} table(s)`, async () => {
@@ -199,7 +203,7 @@ function renderSetup(root: HTMLElement): void {
     for (const r of sheetRows) {
       if (!r.include.checked) continue;
       try {
-        const name = duck.tableIdent(r.name.value.trim() || r.p.defaultName, used);
+        const name = duck.tableIdent(r.name.value, used);
         const base = setUp(name, { ...r.p.sheet, headers: duck.distinctNames(r.p.sheet.headers) }, duck.distinctNames);
         await duck.insertTable(name, base.sheet);
         tables.push({ ...base, file: r.p });
@@ -263,8 +267,10 @@ function renderSetup(root: HTMLElement): void {
 function sheetFromTable(def: TableDef, left: string[]): PendingSheet {
   const spec = buildDefaultSpec(def);
   const columns = spec.columns.map((c) => ({ ...c, name: c.source, include: !left.includes(c.source) }));
-  return { sheet: pickColumns(def, { ...spec, columns }), source: def.source?.fileName ?? def.name, defaultName: def.name, left };
+  return { sheet: pickColumns(def, { ...spec, columns }), source: def.source?.fileName ?? def.name, from: tableSource(def), left };
 }
+
+const tableSource = (def: TableDef): NameSource => ({ file: def.source?.fileName ?? '', sheet: def.sheetName, table: def.name });
 
 /** Work out which waiting sheet is which table of the saved query in use. */
 function matchPending(): void {
@@ -277,7 +283,7 @@ function matchPending(): void {
   for (const m of known) pendingSheets.push(sheetFromTable(pendingTables[m.sheet], open.find((t) => t === m.setup)!.left));
   pendingTables = pendingTables.filter((_, i) => !known.some((m) => m.sheet === i));
 
-  const found = matchTables(pendingSheets.map((p) => ({ sheet: p.sheet, label: p.defaultName })), open);
+  const found = matchTables(pendingSheets.map((p) => ({ sheet: p.sheet, label: sourceLabel(p.from) })), open);
   for (const m of found.matches) {
     const p = pendingSheets[m.sheet];
     p.as = m.setup.name;
@@ -523,7 +529,8 @@ function manage(name: string): void {
       tableName: (asked) => (asked === name ? name : duck.tableIdent(asked, new Set(tables.map((t) => t.name).filter((n) => n !== name)))),
       apply: async (next) => {
         await duck.insertTable(next.name, next.sheet);
-        if (next.name !== name) await duck.dropTable(name);
+        // To SQL, "gls" and "GLs" are one table, and it has just been replaced.
+        if (next.name.toLowerCase() !== name.toLowerCase()) await duck.dropTable(name);
         tables[tables.indexOf(table)] = { ...next, made: table.made, file: table.file };
         await remake(new Set([name, next.name]));
         await refresh();
