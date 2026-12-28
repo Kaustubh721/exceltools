@@ -114,7 +114,9 @@ export function withHeader(sheet: SheetData, k: number): SheetData {
     totalRows: base.totalRows - k,
     titleRows: k,
     ...(base.fileRows && { fileRows: base.fileRows.slice(k) }),
-    ...(o && { origin: { ...o, ...(isLowerHalf(top, k) && { joined: true }), headerRow: o.rowNums[k - 1], rowNums: o.rowNums.slice(k) } }),
+    ...(o && { origin: { ...o, ...(isLowerHalf(top, k) && { joined: true }), headerRow: o.rowNums[k - 1], rowNums: o.rowNums.slice(k), ...(o.edits && { edits: o.edits.slice(k) }) } }),
+    // The files behind a merged table hold no such header row to copy.
+    ...(base.stack && { stack: undefined }),
   };
   bases.set(next, base);
   return next;

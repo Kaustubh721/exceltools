@@ -94,9 +94,10 @@ chunk-fetch-looking mount failures (`src/app/shell.ts`).
 
 A Python (pandas) analysis tool was added on **Pyodide** (Python 3.14 in wasm),
 lazy-loaded like DuckDB and self-hosted under `/pyodide/`
-(`scripts/pyodide-assets.mjs` stages core from node_modules and best-effort
-downloads the pandas wheel set — CI always has them; an offline dev box falls
-back to pure Python and the tool degrades gracefully). Spike-verified: Pyodide's
+(`scripts/pyodide-assets.mjs` stages core from node_modules and
+downloads the pandas wheel set. An offline dev box falls back to pure Python.
+CI retries, then stops the build: the CDN once refused a build machine, and a
+deploy that day would have taken pandas off the live site with only a warning). Spike-verified: Pyodide's
 Emscripten glue **requires `eval`**, so `script-src` now includes
 `'unsafe-eval'` — an explicit, user-approved tradeoff documented in
 `docs/SECURITY.md`; `connect-src 'self'` (the exfiltration block) is unchanged
@@ -114,9 +115,9 @@ matplotlib figure→PNG (`Agg` backend + `savefig`→base64 — no interactive
 backend, which suits a static, offline app), else `repr`. Markdown cells use a
 dependency-free regex renderer (input HTML-escaped first). Notebooks save/load
 as **nbformat 4** (`src/core/notebook.ts`) so files round-trip with real
-Jupyter. matplotlib and its wheel set ride the same best-effort CI staging as
-pandas (`scripts/pyodide-assets.mjs`); each capability degrades independently
-when wheels are absent.
+Jupyter. matplotlib and its wheel set ride the same staging as pandas
+(`scripts/pyodide-assets.mjs`); on a dev box each capability degrades
+independently when wheels are absent.
 
 ## Decision 12 — build the notebook, don't embed JupyterLite
 
@@ -454,6 +455,32 @@ strand work in progress, and reading the new version unasked would change figure
 Merge and Recipes no longer take the same sheet of the same file twice, because a second
 click would double every total. Pivot had been clearing the whole SQL engine when it
 loaded a file, which deleted the tables of Query; it now has one table of its own.
+
+## Decision 28 — A result carries its path
+
+A result can be opened in the next tool without a download (`ui/passon.ts`). It joins the
+list of Decision 27 as an entry with no file behind it, so no tool had to learn a second
+way to open things.
+
+**The path travels with the rows** (`core/trail.ts`): the files at the start, and for each
+tool what it did, rows in and out, and whether they agreed. It is built from the same
+record the Checks panel uses. If a step did not agree, every later result says so. SQL,
+Python, Pivot and Compare make new tables, so their rows cannot be counted against those
+that went in. For them the path gives the counts and claims no agreement.
+
+**Results are never let go of to save memory**, as there is no file to read them from
+again. The user is told when they pass 200 MB. The same work done again takes the place of
+its first result.
+
+**What chaining broke, now tested** (`tests/unit/chain.test.ts`). A formatted export
+copies cells from the original file, so it has to be told of every change since:
+
+- a "whole sheet" export would have brought back rows an earlier tool had removed;
+- a second cleaning forgot the changes of the first;
+- another header row put changes on the wrong rows.
+
+**Not kept:** the formatting of a merged table that is merged again. Its cells lie in
+several files, and following them twice was not worth the code. The app says so.
 
 ## Open risks carried into later phases
 

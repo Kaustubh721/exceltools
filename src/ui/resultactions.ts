@@ -10,6 +10,7 @@ import { toast } from './toast';
 import { downloadBlob } from '../core/fileio';
 import { serializeSheet } from '../core/parser';
 import { neutralizeFormula } from '../core/csvsafe';
+import { passOn, type PassOn } from './passon';
 import type { SheetData, CellValue } from '../core/types';
 
 const cellText = (v: CellValue): string => (v === null || v === undefined ? '' : String(v));
@@ -25,7 +26,7 @@ export function toTsv(sheet: SheetData): string {
 }
 
 /** Action row for a table result: clipboard + file exports. */
-export function tableActions(sheet: SheetData, baseName: string): HTMLElement {
+export function tableActions(sheet: SheetData, baseName: string, pass?: () => PassOn | null): HTMLElement {
   const download = async (format: 'csv' | 'xlsx'): Promise<void> => {
     try {
       const { blob, ext } = await serializeSheet(sheet, format);
@@ -49,7 +50,7 @@ export function tableActions(sheet: SheetData, baseName: string): HTMLElement {
   const xlsx = button('Excel', () => void download('xlsx'), 'btn-ghost out-act');
   xlsx.title = 'Download this result as an .xlsx file';
 
-  return el('div', { class: 'out-actions' }, [copy, csv, xlsx]);
+  return el('div', { class: 'out-actions' }, [copy, csv, xlsx, ...(pass ? [passOn(pass, 'is-small')] : [])]);
 }
 
 /** Action row for a chart: save the image. */

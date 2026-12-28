@@ -2,9 +2,11 @@
 // them as-is (they are runtime-fetched by indexURL, not bundled).
 //
 // 1. Core (always, from node_modules — offline-safe, no download).
-// 2. pandas + matplotlib wheels (best-effort download from the Pyodide CDN; CI
-//    has internet, a sandboxed/offline dev box may not). Missing wheels only
-//    disable the pandas path — the Python tool still runs pure Python.
+// 2. pandas + matplotlib wheels, downloaded from the Pyodide CDN. On an offline
+//    dev box missing wheels only disable the pandas path — the Python tool still
+//    runs pure Python. In CI they stop the build: the CDN does refuse a build
+//    machine now and then (HTTP 403), and a deploy would otherwise take pandas
+//    and charts off the live site with nothing but a warning in a log.
 //
 // SECURITY — every downloaded wheel is verified against the SHA-256 recorded in
 // `pyodide-lock.json`, which ships inside the pinned `pyodide` npm package and
@@ -63,6 +65,20 @@ function download(url, dest) {
   });
 }
 
+/** A refused or dropped download is tried again before it counts as missing. */
+async function downloadWithRetry(url, dest) {
+  for (const wait of [2, 6, 15, 0]) {
+    try {
+      return await download(url, dest);
+    } catch (e) {
+      rmSync(dest, { force: true });
+      if (!wait || !process.env.CI) throw e;
+      console.warn(`${e.message}, trying again in ${wait} s: ${url}`);
+      await new Promise((r) => setTimeout(r, wait * 1000));
+    }
+  }
+}
+
 /** Throw unless the file on disk is exactly what the lock file says it is. */
 function verify(dest, expected, what) {
   const actual = sha256(dest);
@@ -88,7 +104,7 @@ for (const { file, sha256: expected } of wheels) {
       ok++;
       continue;
     }
-    await download(`https://cdn.jsdelivr.net/pyodide/v${version}/full/${file}`, dest);
+    await downloadWithRetry(`https://cdn.jsdelivr.net/pyodide/v${version}/full/${file}`, dest);
     verify(dest, expected, file);
     ok++;
     console.log(`wheel: ${file} (sha256 verified)`);
@@ -96,6 +112,9 @@ for (const { file, sha256: expected } of wheels) {
     if (e.message.startsWith('SHA-256 mismatch')) {
       rejected++;
       console.error(`REJECTED ${e.message}`);
+    } else if (process.env.CI) {
+      console.error(`\nBuild stopped: ${file} could not be downloaded (${e.message}). Run the build again.`);
+      process.exit(1);
     } else {
       console.warn(`wheel unavailable (${e.message}): ${file} — pandas path will be disabled in this build`);
     }

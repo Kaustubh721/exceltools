@@ -66,10 +66,11 @@ function stackedInputs({ inputs, picks }: StackOrigin): NamedSheet[] {
   });
 }
 
-/** The whole source sheet, blank rows and all. */
+/** The whole source sheet, blank rows and all. Not for a tool's result: the rows it
+ *  removed are still in that sheet. */
 export function planWhole(sheet: SheetData, name = sheet.name): SheetPlan {
   const plan = planRows(sheet, name);
-  return plan.kind === 'sheet' ? { ...plan, rowNums: null } : plan;
+  return plan.kind === 'sheet' && !sheet.trail ? { ...plan, rowNums: null } : plan;
 }
 
 /** The formatted counterpart of mergeStack(): same rows, same column order. */

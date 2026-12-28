@@ -10,6 +10,9 @@ import { el, button, selectField, radioGroup } from '../ui/controls';
 import { headerField } from '../ui/headerpick';
 import { buildBook, buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
+import { passOn } from '../ui/passon';
+import { overlapNote } from '../ui/overlap';
+import type { Run } from '../core/evidence';
 import { isSameFile, openFile, onLeave } from '../core/workspace';
 import { mergeStack, type NamedSheet } from '../core/transform';
 import type { ExportFormat, SheetData } from '../core/types';
@@ -134,7 +137,13 @@ function renderOptions(root: HTMLElement): void {
   }
 
   const go = button('Merge & download', () => runMerge(root, getFormat()));
-  controls.append(go);
+  controls.append(go, passOn(() => {
+    if (!loaded.length) {
+      toast('Add at least one file first.', 'warning');
+      return null;
+    }
+    return { name: mode === 'stack' ? 'Merged' : 'Merged workbook', run: recordOf(mergedSheets()) };
+  }));
   host.append(el('div', { class: 'options-panel' }, [modeCtrl, controls]));
 }
 
@@ -145,6 +154,7 @@ function renderPreview(root: HTMLElement): void {
   if (loaded.length < 1) return;
 
   if (mode === 'stack') {
+    host.append(...overlapNote(loaded.map((ns) => ({ label: ns.source, sheet: ns.sheet }))));
     const merged = mergeStack(loaded, addSource);
     host.append(el('div', { class: 'sheet-meta' }, [
       `Preview — ${merged.headers.length} columns · ${merged.totalRows.toLocaleString()} rows` +
@@ -158,6 +168,21 @@ function renderPreview(root: HTMLElement): void {
   }
 }
 
+const mergedSheets = (): SheetData[] =>
+  mode === 'stack' ? [mergeStack(loaded, addSource)] : loaded.map((ns, i) => ({ ...ns.sheet, name: sheetName(ns.source, i) }));
+
+function recordOf(results: SheetData[]): Run {
+  return {
+    inputs: loaded.map((ns) => ns.sheet),
+    results,
+    steps: [
+      mode === 'stack'
+        ? `Stacked ${loaded.length} sheet(s) into one, matching columns by name${addSource ? ', with a Source column' : ''}`
+        : `Put ${loaded.length} sheet(s) into one workbook, a tab each`,
+    ],
+  };
+}
+
 async function runMerge(root: HTMLElement, format: ExportFormat): Promise<void> {
   if (!loaded.length) {
     toast('Add at least one file first.', 'warning');
@@ -166,19 +191,12 @@ async function runMerge(root: HTMLElement, format: ExportFormat): Promise<void> 
   // Inputs without readable formatting (CSV, .xls) still merge; they go in plain.
   try {
     const stack = mode === 'stack';
-    const results = stack ? [mergeStack(loaded, addSource)] : loaded.map((ns, i) => ({ ...ns.sheet, name: sheetName(ns.source, i) }));
+    const results = mergedSheets();
+    const record = recordOf(results);
     const out = stack ? await buildSheet(results[0], format, 'merged') : await buildBook(results, 'merged', true);
     toast(`Merged ${loaded.length} sheet(s) → ${out.name}`, 'success', 3500);
-    if (!stack || format === 'xlsx') noticeIfPlain(loaded.map((ns) => ({ fileName: ns.source.replace(/#.*$/, ''), sheet: ns.sheet })));
-    await handOver(root.querySelector<HTMLElement>('#checks')!, {
-      inputs: loaded.map((ns) => ns.sheet),
-      results,
-      steps: [
-        stack
-          ? `Stacked ${loaded.length} sheet(s) into one, matching columns by name${addSource ? ', with a Source column' : ''}`
-          : `Put ${loaded.length} sheet(s) into one workbook, a tab each`,
-      ],
-    }, out);
+    if (!stack || format === 'xlsx') noticeIfPlain(loaded.map((ns) => ({ fileName: ns.source.replace(/#.*$/, ''), sheet: ns.sheet })), stack);
+    await handOver(root.querySelector<HTMLElement>('#checks')!, record, out);
   } catch (e) {
     toast(`Merge failed: ${msg(e)}`, 'error', 8000);
   }

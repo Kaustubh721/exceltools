@@ -10,6 +10,9 @@ import { openFile, onLeave } from '../core/workspace';
 import { headerField } from '../ui/headerpick';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
+import { passOn } from '../ui/passon';
+import { resultName } from '../core/trail';
+import type { Run } from '../core/evidence';
 import { columnLabels, dedupeByKeys, type DedupeResult } from '../core/transform';
 import type { Workbook, SheetData, ExportFormat } from '../core/types';
 
@@ -119,23 +122,24 @@ function renderResult(root: HTMLElement, input: SheetData, result: DedupeResult,
     ]),
   );
 
+  const record: Run = {
+    inputs: [input],
+    results: [result.sheet],
+    removed: [{ label: 'Removed as duplicates', count: result.removed, rows: { headers: input.headers, rows: result.removedRows } }],
+    steps: [step],
+  };
   const dlBtn = button('Download result', async () => {
     try {
       const out = await buildSheet(result.sheet, format, `${fileName.replace(/\.[^.]+$/, '')}.deduped`);
       if (format === 'xlsx') noticeIfPlain([{ fileName, sheet: result.sheet }]);
       toast(`Deduped file downloaded → ${out.name}`, 'success', 3000);
-      await handOver(checks, {
-        inputs: [input],
-        results: [result.sheet],
-        removed: [{ label: 'Removed as duplicates', count: result.removed, rows: { headers: input.headers, rows: result.removedRows } }],
-        steps: [step],
-      }, out);
+      await handOver(checks, record, out);
     } catch (e) {
       toast(`Download failed: ${msg(e)}`, 'error', 8000);
     }
   });
   const checks = el('div');
-  host.append(el('div', { class: 'config-bar' }, [dlBtn]), checks);
+  host.append(el('div', { class: 'config-bar' }, [dlBtn, passOn(() => ({ name: resultName(fileName, 'duplicates removed'), run: record }))]), checks);
 
   const view: SheetData = { ...result.sheet, rows: result.sheet.rows.slice(0, PREVIEW_ROWS) };
   host.append(

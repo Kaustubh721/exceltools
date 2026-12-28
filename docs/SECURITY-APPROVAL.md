@@ -72,7 +72,7 @@ you would be accepting.
 
 It does not claim the figures are right.
 
-There are 361 automated tests covering the transformation logic and 110 covering the
+There are 376 automated tests covering the transformation logic and 117 covering the
 application end to end. Those prove the software does what its author intended. They
 are not an independent reconciliation of ExcelTools output against Excel output on a
 body of real firm data — particularly for Indian date formats, lakh/crore separators,
@@ -329,7 +329,7 @@ contacts nothing.
 | Item | Value |
 |---|---|
 | Reviewed | 25 July 2026 |
-| Tests at review | 111 unit, 41 end-to-end, all passing. December 2026: 361 unit, 110 end-to-end |
+| Tests at review | 111 unit, 41 end-to-end, all passing. December 2026: 376 unit, 117 end-to-end |
 | Open issues | 3, none blocking approval. The library advisories were closed in December 2026 (§5) |
 | Fixed since | SQL and Python could reach outside addresses (§A2), December 2026 |
 | Fixed while preparing this pack | 8 items — 3 HTML-injection defects (§C3), unverified build-time downloads, CI token scope, security headers on the offline launcher, spreadsheet formula injection on export, and unreviewed notebook execution. Full register in `SECURITY-PLAN.md` |

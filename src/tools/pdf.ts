@@ -14,14 +14,16 @@ import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
 import { el, button, selectField, radioGroup } from '../ui/controls';
 import { serializeSheet, serializeWorkbook } from '../core/parser';
-import { downloadBlob } from '../core/fileio';
+import { downloadBlob, sha256 } from '../core/fileio';
+import { passOn, type PassOn } from '../ui/passon';
+import { resultName } from '../core/trail';
 import { makeZip, blobToBytes, type ZipEntry } from '../core/zip';
 import { uniqueSheetName } from '../core/serialize';
 import { mergeStack, type NamedSheet } from '../core/transform';
 import { PDF_EXTENSIONS } from '../core/validation';
 import { readPdf, PdfPasswordRequired } from '../core/pdfextract';
 import { extractTables, scannedPages, tableLabel, toSheet, type PdfPage, type PdfTable } from '../core/pdftable';
-import type { ExportFormat, SheetData } from '../core/types';
+import type { ExportFormat, SheetData, SourceFile } from '../core/types';
 
 const PREVIEW_ROWS = 2000;
 
@@ -34,6 +36,7 @@ const STACK_FORMATS: { value: ExportFormat; label: string }[] = [
 
 interface LoadedPdf {
   name: string;
+  source: SourceFile;
   /** Kept so the tables can be rebuilt when a reading option changes — the
    *  geometry pass is cheap, and re-reading the PDF is not. */
   pages: PdfPage[];
@@ -97,7 +100,8 @@ async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
         status.textContent = `Reading ${file.name} — page ${done} of ${total}…`;
       });
       if (!pages) continue; // cancelled at the password prompt
-      loaded.push({ name: file.name, pages, scanned: scannedPages(pages), dropped: new Set() });
+      const source = { fileName: file.name, fileSize: file.size, sha256: await sha256(await file.arrayBuffer()) };
+      loaded.push({ name: file.name, source, pages, scanned: scannedPages(pages), dropped: new Set() });
     } catch (e) {
       toast(`Could not read "${file.name}": ${msg(e)}`, 'error', 8000);
     }
@@ -285,7 +289,7 @@ function renderOptions(root: HTMLElement): void {
     controls.append(wrap);
   }
 
-  controls.append(button('Extract & download', () => runExtract(getFormat())));
+  controls.append(button('Extract & download', () => runExtract(getFormat())), passOn(passTables));
   host.append(el('div', { class: 'options-panel' }, [modeCtrl, reading, controls]));
 }
 
@@ -321,6 +325,32 @@ function renderPreview(root: HTMLElement): void {
 
 function asNamed(found: Found[]): NamedSheet[] {
   return found.map((f) => ({ source: f.label, sheet: toSheet(f.table, f.label) }));
+}
+
+/** The tables as they stand on screen, for another tool. */
+function passTables(): PassOn | null {
+  const picked = selected();
+  if (!picked.length) {
+    toast('No tables selected.', 'warning');
+    return null;
+  }
+  const inputs = picked.map((f): SheetData => ({ ...toSheet(f.table, f.label), source: f.file.source }));
+  const stacked = mode === 'stack';
+  const from = [...new Set(picked.map((f) => f.file.name))];
+  return {
+    name: from.length === 1 ? resultName(from[0], 'tables') : 'PDF tables',
+    run: {
+      inputs,
+      results: stacked ? [mergeStack(asNamed(picked), addSource)] : inputs,
+      steps: [
+        `Read ${picked.length} table(s) from ${from.length} PDF(s). A PDF does not say where its tables are, so they were worked out from the layout`,
+        ...(joinWrapped ? ['Joined lines that continue the row above'] : []),
+        ...(convertNumbers ? ['Turned figures written as text into numbers'] : []),
+        ...(allFound().length > picked.length ? [`Left out ${allFound().length - picked.length} table(s) that were found`] : []),
+        ...(stacked && picked.length > 1 ? [`Stacked them into one sheet, matching columns by name${addSource ? ', with a Source column' : ''}`] : []),
+      ],
+    },
+  };
 }
 
 // ---- Output ----------------------------------------------------------------

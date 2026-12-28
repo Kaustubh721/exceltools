@@ -1,6 +1,7 @@
 // Shared types across the shell, core, and workers.
 import type { SheetPlan } from './styleplan';
 import type { SheetLayout, Measure } from './evidence';
+import type { Trail } from './trail';
 
 /** A single parsed sheet: header row + data rows, all as strings/primitives. */
 export interface SheetData {
@@ -23,6 +24,8 @@ export interface SheetData {
   fileRows?: number[];
   /** The file these rows were read from, for the checks panel. */
   source?: SourceFile;
+  /** Set on a result passed on from a tool: how it was made. */
+  trail?: Trail;
 }
 
 export interface SourceFile {
