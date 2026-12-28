@@ -2,6 +2,10 @@
 // reports results back through callbacks; it does not parse anything itself.
 import { pickFiles } from '../core/fileio';
 import { validateFile, SUPPORTED_EXTENSIONS } from '../core/validation';
+import { isUnchanged, onFilesChange, onLeave, openFiles, type OpenFile } from '../core/workspace';
+import { button, el as make } from './controls';
+import { describeFile } from './filesmenu';
+import { toast } from './toast';
 import { icon } from './icons';
 
 export interface DropzoneOptions {
@@ -73,5 +77,53 @@ export function createDropzone(opts: DropzoneOptions): HTMLElement {
     if (e.dataTransfer?.files) handle(Array.from(e.dataTransfer.files));
   });
 
-  return el;
+  const wrap = document.createElement('div');
+  wrap.className = 'dropzone-wrap';
+  wrap.append(el);
+  // PDFs are read by one tool only, so there is nothing to share there.
+  if (exts === SUPPORTED_EXTENSIONS) wrap.append(loadedFiles(opts));
+  return wrap;
+}
+
+/** The files already added in this session, each one click away. */
+function loadedFiles(opts: DropzoneOptions): HTMLElement {
+  const host = make('div', { class: 'dz-loaded' });
+  const use = async (files: OpenFile[]): Promise<void> => {
+    const usable: File[] = [];
+    for (const f of files) {
+      if (await isUnchanged(f.file)) {
+        usable.push(f.file);
+        continue;
+      }
+      const what = `"${f.name}" was changed, moved or deleted on your computer after you added it.`;
+      if (f.book) {
+        usable.push(f.file);
+        toast(`${what} You are using the older version. Add the file again to use the new one.`, 'warning', 12000);
+      } else {
+        toast(`${what} Add it again to use it.`, 'error', 12000);
+      }
+    }
+    if (usable.length) opts.onFiles(usable);
+  };
+  const render = (): void => {
+    const files = openFiles();
+    host.hidden = !files.length;
+    host.replaceChildren(
+      make('span', { class: 'dz-loaded-label' }, ['Already added:']),
+      ...files.map((f) => {
+        const b = make('button', { class: 'dz-file', type: 'button', title: `Use ${f.name}` }, [
+          make('span', { class: 'dz-file-name' }, [f.name]),
+          make('span', { class: 'dz-file-meta' }, [describeFile(f)]),
+        ]);
+        b.addEventListener('click', () => void use([f]));
+        return b;
+      }),
+      ...(opts.multiple && files.length > 1 ? [button(`Use all ${files.length}`, () => void use([...files]), 'btn-ghost')] : []),
+    );
+  };
+  render();
+  const stop = onFilesChange(() => (host.isConnected ? render() : stop()));
+  // Listening on would keep the whole screen, and the rows on it, in memory.
+  onLeave(stop);
+  return host;
 }

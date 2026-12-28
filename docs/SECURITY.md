@@ -92,8 +92,10 @@ with the relaxation. Accepted deliberately, with these boundaries:
 
 - **Nothing is ever uploaded.** Everything below stays inside this browser
   profile on this machine.
-- **No spreadsheet file is persisted.** Uploaded files live only in memory for
-  the duration of a task, in every tool.
+- **No spreadsheet file is persisted.** Files added live only in the memory of
+  the tab. They stay there from one tool to the next, until they are removed under
+  **Files** in the top bar, or the tab is closed or reloaded. On a shared machine, close
+  the tab.
 - **Three things are kept, by design. First, the Python notebook draft.** So that a crashed
   tab or a closed window doesn't destroy an hour of work, the notebook keeps a
   copy of *itself* — cell code, notes, printed/tabular results, and how each table

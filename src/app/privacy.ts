@@ -30,7 +30,7 @@ export function renderPrivacy(content: HTMLElement): void {
         data of yours. Think of it as the empty ledger book and the accountant, arriving together.</p></div>
       <div class="pv-step"><span class="pv-n">2</span><p><b>You drop in your Excel files.</b> They go from one
         part of your computer's memory to another part of your computer's memory. That's the whole
-        journey. No upload bar, because there is no upload.</p></div>
+        journey. They stay in this tab for every tool to use, until you remove them under Files at the top or close it. No upload bar, because there is no upload.</p></div>
       <div class="pv-step"><span class="pv-n">3</span><p><b>The engines do the work.</b> Converting, merging,
         comparing, SQL queries, Python notebooks — all of it runs inside the browser window in front of
         you, using your computer's own processor.</p></div>

@@ -17,7 +17,8 @@ import { openDataPanel, setCrumb, setHelpExtra, setAppStatus } from '../app/shel
 import { tableActions, imageActions } from '../ui/resultactions';
 import { keepNames, tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { headerField } from '../ui/headerpick';
-import { parseFile, serializeWorkbook } from '../core/parser';
+import { serializeWorkbook } from '../core/parser';
+import { openFile } from '../core/workspace';
 import { pickColumns, typesOf } from '../core/source';
 import { buildBase, setupOf, tableSteps, tableTallies, type BaseTable, type BaseOptions, type TableSetup } from '../core/prepare';
 import { claim, nameTables, pyName, sourceLabel, type NameSource } from '../core/tablename';
@@ -237,7 +238,7 @@ async function addFiles(files: File[]): Promise<void> {
   for (const file of files) {
     label.textContent = `Reading ${file.name}…`;
     try {
-      const wb = await parseFile(file);
+      const wb = await openFile(file);
       if (state.loadToken !== token) return; // cancelled, or a newer drop won
       if (wb.tables.length) readTables.push(...wb.tables);
       else
@@ -436,6 +437,8 @@ async function reregister(): Promise<void> {
 const openColumns = new Set<string>();
 
 function renderRail(): void {
+  // Left while something was still loading: the panel now belongs to another tool.
+  if (!root().isConnected) return;
   const host = openDataPanel({
     title: 'Your data',
     label: 'Your tables and variables',

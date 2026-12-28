@@ -7,6 +7,8 @@ import { onRouteChange, navigate, type Route } from './router';
 import { escapeHtml } from '../ui/controls';
 import { toast } from '../ui/toast';
 import { iconTool } from '../ui/icons';
+import { wireFilesMenu } from '../ui/filesmenu';
+import { leaveTool } from '../core/workspace';
 
 type StatusState = 'success' | 'busy' | 'error';
 let statusEl: HTMLElement | null = null;
@@ -103,10 +105,12 @@ export function mountShell(root: HTMLElement): void {
           <a class="privacy-badge" href="#/privacy" title="Your files are read on this computer and nowhere else. Nothing is uploaded.">
             <span class="dot"></span><span class="badge-text">Private · offline</span>
           </a>
+          <button class="files-btn" id="filesbtn" type="button" aria-haspopup="dialog" aria-expanded="false" title="The files added in this session">Files</button>
           <button class="bar-btn panel-btn" id="panelbtn" type="button" hidden aria-expanded="false">▤</button>
           <button class="bar-btn" id="helpbtn" type="button" aria-haspopup="dialog" aria-expanded="false" title="How this tool works">?</button>
         </div>
         <div class="help-pop" id="helppop" hidden></div>
+        <div class="help-pop files-pop" id="filespop" role="dialog" aria-label="Files" hidden></div>
       </header>
       <div class="app-body">
         <aside class="app-panel" id="datapanel" hidden>
@@ -129,6 +133,7 @@ export function mountShell(root: HTMLElement): void {
 
   wireSwitcher(root);
   wireHelp(root);
+  wireFilesMenu(root.querySelector<HTMLButtonElement>('#filesbtn')!, root.querySelector<HTMLElement>('#filespop')!);
   wirePanelToggle(root);
   wirePanelResize(root);
   wirePanelDrop(root);
@@ -196,15 +201,14 @@ function wireSwitcher(root: HTMLElement): void {
     target?.focus({ preventScroll: true });
   };
 
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
+  btn.addEventListener('click', () => {
     menu.hidden ? open() : close();
   });
   menu.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).closest('.switch-item')) close();
   });
   document.addEventListener('click', (e) => {
-    if (!menu.hidden && !menu.contains(e.target as Node)) close();
+    if (!menu.hidden && !menu.contains(e.target as Node) && !btn.contains(e.target as Node)) close();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !menu.hidden) {
@@ -254,14 +258,13 @@ function wireHelp(root: HTMLElement): void {
     pop.hidden = true;
     btn.setAttribute('aria-expanded', 'false');
   };
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
+  btn.addEventListener('click', () => {
     if (!pop.hidden) return close();
     pop.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
   });
   document.addEventListener('click', (e) => {
-    if (!pop.hidden && !pop.contains(e.target as Node)) close();
+    if (!pop.hidden && !pop.contains(e.target as Node) && e.target !== btn) close();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !pop.hidden) {
@@ -433,13 +436,19 @@ function wirePanelDrop(root: HTMLElement): void {
 
 // ---- routing ----------------------------------------------------------------
 
-function renderRoute(content: HTMLElement, route: Route): void {
+function renderRoute(work: HTMLElement, route: Route): void {
+  leaveTool();
+  // A fresh element each time. A tool left while it was still reading a file would
+  // otherwise finish by drawing itself over the tool that came next.
+  const content = document.createElement('div');
+  content.className = 'route';
+  work.replaceChildren(content);
   setAppStatus('Ready', 'success');
   closeDataPanel();
   setCrumb('');
   // The work surface is what scrolls now, and it survives a route change —
   // without this you arrive at a new tool halfway down it.
-  content.scrollTop = 0;
+  work.scrollTop = 0;
 
   if (route.name === 'privacy') {
     currentToolId = null;

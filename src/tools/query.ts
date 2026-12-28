@@ -9,7 +9,7 @@ import { el, button, selectField } from '../ui/controls';
 import { createSourceBar } from '../ui/toolchrome';
 import { keepNames, tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { headerField } from '../ui/headerpick';
-import { parseFile } from '../core/parser';
+import { openFile } from '../core/workspace';
 import { buildDefaultSpec, pickColumns, typesOf } from '../core/source';
 import { buildBase, tableSteps, tableTallies, type BaseTable } from '../core/prepare';
 import { checkResult, limitOf, tablesInSql, type Control } from '../core/sanity';
@@ -131,7 +131,7 @@ async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
 
   for (const file of files) {
     try {
-      const wb = await parseFile(file);
+      const wb = await openFile(file);
       if (wb.tables.length) {
         // File defines Excel Tables → those are the source of truth.
         pendingTables.push(...wb.tables);
@@ -433,6 +433,8 @@ async function saveWork(root: HTMLElement, field: HTMLInputElement, sql: string)
 }
 
 async function renderSchema(): Promise<void> {
+  // Left while the files were still being read: the panel now belongs to another tool.
+  if (!document.querySelector('#manage + #editor')) return;
   if (!tables.length) {
     closeDataPanel();
     return;

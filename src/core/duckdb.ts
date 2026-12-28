@@ -96,6 +96,9 @@ export async function insertTable(tableName: string, sheet: SheetData): Promise<
   }));
 }
 
+/** Pivot's own table. Query shares the engine, and must neither see nor lose anything. */
+export const PIVOT_TABLE = '__pivot';
+
 export async function dropTable(tableName: string): Promise<void> {
   const conn = await (await getDB()).connect();
   try {
@@ -120,6 +123,8 @@ async function load(tableName: string, sheet: SheetData, types: string[]): Promi
     );
   } finally {
     await conn.close();
+    // The table holds the rows now; the text it was read from is a second copy.
+    await db.dropFile(fileName).catch(() => {});
   }
 }
 
@@ -189,7 +194,7 @@ export async function describeTables(): Promise<TableSchema[]> {
   try {
     const cols = await conn.query(
       `SELECT table_name, column_name, data_type FROM information_schema.columns ` +
-        `WHERE table_schema='main' ORDER BY table_name, ordinal_position`,
+        `WHERE table_schema='main' AND table_name <> '${PIVOT_TABLE}' ORDER BY table_name, ordinal_position`,
     );
     const byTable = new Map<string, { name: string; type: string }[]>();
     for (const row of cols.toArray()) {
@@ -267,22 +272,6 @@ function sampleCell(v: CellValue): string {
   if (v === null || v === undefined || v === '') return '';
   const s = String(v);
   return s.length > 60 ? `${s.slice(0, 57)}…` : s;
-}
-
-/** Drop every user table — used when a tool reloads a fresh set of files. */
-export async function resetTables(): Promise<void> {
-  if (!dbPromise) return;
-  const db = await getDB();
-  const conn = await db.connect();
-  try {
-    const tables = await conn.query(`SELECT table_name FROM information_schema.tables WHERE table_schema='main'`);
-    for (const row of tables.toArray()) {
-      const name = (row as Record<string, unknown>).table_name as string;
-      await conn.query(`DROP TABLE IF EXISTS "${esc(name)}"`);
-    }
-  } finally {
-    await conn.close();
-  }
 }
 
 // ---- helpers ---------------------------------------------------------------

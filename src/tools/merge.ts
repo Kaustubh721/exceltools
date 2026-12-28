@@ -10,7 +10,7 @@ import { el, button, selectField, radioGroup } from '../ui/controls';
 import { headerField } from '../ui/headerpick';
 import { buildBook, buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
-import { parseFile } from '../core/parser';
+import { isSameFile, openFile, onLeave } from '../core/workspace';
 import { mergeStack, type NamedSheet } from '../core/transform';
 import type { ExportFormat, SheetData } from '../core/types';
 
@@ -28,6 +28,7 @@ let addSource = true;
 
 export function mountMerge(root: HTMLElement): void {
   loaded = [];
+  onLeave(() => (loaded = []));
   mode = 'stack';
   addSource = true;
   root.innerHTML = `
@@ -54,8 +55,11 @@ export function mountMerge(root: HTMLElement): void {
 async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
   for (const file of files) {
     try {
-      const wb = await parseFile(file);
-      wb.sheets.forEach((sheet) => {
+      const wb = await openFile(file);
+      // The same rows twice would double every total.
+      const fresh = wb.sheets.filter((s) => !loaded.some((ns) => ns.sheet.name === s.name && isSameFile(ns.sheet.source, s.source)));
+      if (wb.sheets.length && !fresh.length) toast(`"${file.name}" is already in the list, so it was not added again.`, 'info', 5000);
+      fresh.forEach((sheet) => {
         const source = wb.sheets.length > 1 ? `${file.name}#${sheet.name}` : file.name;
         loaded.push({ source, sheet });
       });
