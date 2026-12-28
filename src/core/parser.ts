@@ -68,7 +68,11 @@ export async function serializeWorkbook(
 export async function serializeStyled(books: SheetPlan[][]): Promise<{ blobs: Blob[]; warnings: string[] }> {
   const res = await getHarness().send<Extract<import('./types').WorkerResponse, { ok: true; kind: 'serializeStyled' }>>(
     { kind: 'serializeStyled', books },
-  );
+  ).catch((e: Error) => {
+    // The formatting is copied from the file itself, so the file has to be there.
+    if (!/file could not be (read|found)/i.test(e.message)) throw e;
+    throw new Error('The original file was changed, moved or deleted after you added it, so its formatting cannot be copied. Add the file again, or download as CSV.');
+  });
   return { blobs: res.blobs, warnings: res.warnings };
 }
 

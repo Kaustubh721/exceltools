@@ -26,7 +26,7 @@ test('phone: a table opens from the list, and the list gets out of the way', asy
   const name = page.locator('.sheet-stage-row input.col-name');
   await expect(name).toHaveValue('Purchase_Register_April_2025');
   expect((await name.boundingBox())!.width).toBeGreaterThan(200);
-  await page.locator('button:has-text("Register")').tap();
+  await page.locator('button.btn:has-text("Register")').tap();
   await expect(page.locator('.src-chip-name')).toBeVisible();
   expect(await covered(page, '.src-chip-name')).toBe(false);
   await page.locator('#panelbtn').tap();

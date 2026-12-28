@@ -28,6 +28,9 @@ client tolerates less.
 - `HARD_SIZE_LIMIT_BYTES = 100 MB` — above this the file is rejected to avoid an
   OOM crash. Lowered from 250 MB after the crash above.
 
+- `KEEP_CELLS = 6,000,000` (`src/core/workspace.ts`) — how much is kept of the files added
+  in a session, about 200 MB. Beyond it, the file left longest is read again when used.
+
 ## Why DuckDB (vs SQLite / Power Query)
 
 The workload is analytics — full-column scans, `GROUP BY`, joins on

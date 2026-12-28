@@ -11,7 +11,7 @@ import { buildSheet, buildSplit, confirmSize, SPLIT_OUTPUTS } from '../ui/delive
 import { handOver } from '../ui/checks';
 import { savedList } from '../ui/saved';
 import { el, button, selectField, checkboxList, radioGroup } from '../ui/controls';
-import { parseFile } from '../core/parser';
+import { isSameFile, openFile, onLeave } from '../core/workspace';
 import { columnLabels, type SplitRule } from '../core/transform';
 import {
   columnChange,
@@ -52,6 +52,7 @@ const chosen = (): Input[] => inputs.filter((i) => i.use);
 
 export function mountRecipe(root: HTMLElement): void {
   inputs = [];
+  onLeave(() => (inputs = []));
   adopt(null);
   root.innerHTML = `
     <div class="tool-body">
@@ -88,8 +89,11 @@ function adopt(r: Recipe | null): void {
 async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
   for (const file of files) {
     try {
-      const wb = await parseFile(file);
-      for (const sheet of wb.sheets) {
+      const wb = await openFile(file);
+      // The same rows twice would double every total.
+      const fresh = wb.sheets.filter((s) => !inputs.some((i) => i.sheet.name === s.name && isSameFile(i.sheet.source, s.source)));
+      if (wb.sheets.length && !fresh.length) toast(`"${file.name}" is already in the list, so it was not added again.`, 'info', 5000);
+      for (const sheet of fresh) {
         const source = wb.sheets.length > 1 ? `${file.name}#${sheet.name}` : file.name;
         inputs.push(fit({ file: file.name, source, sheet, use: sheet.rows.length > 0, fits: true }));
       }

@@ -432,6 +432,29 @@ The cost: DuckDB can no longer fetch its add-ons, so SQL has no JSON or Excel fu
 They were third-party code, downloaded while in use. If they are needed, the add-on
 files should be shipped with the app.
 
+## Decision 27 — A file is added once
+
+Each tool used to read its own copy of a file, and forgot it when the user left. Now
+`core/workspace.ts` holds the files of the session. A tool calls `openFile` where it
+called `parseFile`; the drop area offers what is already there. Nothing opens by itself:
+which file a tool works on is the user's choice.
+
+**What counts as the same file** is the name and every byte (SHA-256), never the name
+alone. January's `GL.xlsx` and February's are two files. A corrected file under the old
+name is a new one, and takes the place of the version it was saved over.
+
+**Memory.** Rows take about 36 bytes a cell, and the `File` itself is only a link to the
+disk. So every file stays listed, and the rows are kept for the latest ones up to 6
+million cells, about 200 MB. A file past that is read again when it is next used. Query
+and Python still hold their own copies of registered tables, as their engines must.
+
+**A file that changes on disk** is used as it was added, with a warning. Refusing it would
+strand work in progress, and reading the new version unasked would change figures.
+
+Merge and Recipes no longer take the same sheet of the same file twice, because a second
+click would double every total. Pivot had been clearing the whole SQL engine when it
+loaded a file, which deleted the tables of Query; it now has one table of its own.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

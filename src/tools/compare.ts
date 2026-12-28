@@ -8,7 +8,7 @@ import { el, button, selectField } from '../ui/controls';
 import { headerField } from '../ui/headerpick';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
-import { parseFile } from '../core/parser';
+import { openFile, onLeave } from '../core/workspace';
 import { columnLabels, diffSheets, type DiffOptions, type DiffResult } from '../core/transform';
 import type { Workbook, SheetData, ExportFormat } from '../core/types';
 
@@ -26,6 +26,7 @@ let B: Side | null = null;
 export function mountCompare(root: HTMLElement): void {
   A = null;
   B = null;
+  onLeave(() => (A = B = null));
   root.innerHTML = `
     <div class="tool-body">
       <div class="compare-drops">
@@ -50,7 +51,7 @@ function mountSlot(root: HTMLElement, side: 'A' | 'B'): void {
       onFiles: async (files) => {
         const file = files[0];
         try {
-          const wb = await parseFile(file);
+          const wb = await openFile(file);
           const loaded = { fileName: file.name, wb, idx: 0 };
           if (side === 'A') A = loaded;
           else B = loaded;

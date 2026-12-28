@@ -11,6 +11,9 @@ import type { SheetData, CellValue } from './types';
 const bases = new WeakMap<SheetData, SheetData>();
 const baseOf = (s: SheetData): SheetData => bases.get(s) ?? s;
 
+/** Whether two sheets are one sheet of one file, whatever row heads each. */
+export const sameSheet = (a: SheetData, b: SheetData): boolean => baseOf(a) === baseOf(b);
+
 const LOOK = 30; // rows examined, and offered, as possible headers
 
 function letter(i: number): string {

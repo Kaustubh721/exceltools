@@ -6,7 +6,7 @@ import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
 import { noticeIfPlain } from '../ui/formatnotice';
 import { el, button, selectField, radioGroup, checkboxList } from '../ui/controls';
-import { parseFile } from '../core/parser';
+import { openFile, onLeave } from '../core/workspace';
 import { headerField } from '../ui/headerpick';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
@@ -27,6 +27,7 @@ let keep: 'first' | 'last' = 'first';
 
 export function mountDedupe(root: HTMLElement): void {
   wb = null;
+  onLeave(() => (wb = null));
   keep = 'first';
   root.innerHTML = `
     <div class="tool-body"><div id="dz"></div><div id="config"></div><div id="result"></div></div>`;
@@ -38,7 +39,7 @@ export function mountDedupe(root: HTMLElement): void {
         const file = files[0];
         fileName = file.name;
         try {
-          wb = await parseFile(file);
+          wb = await openFile(file);
           sheetIdx = 0;
           renderConfig(root);
         } catch (e) {

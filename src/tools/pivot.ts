@@ -6,7 +6,8 @@ import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
 import { el, button, selectField, checkboxList, escapeHtml } from '../ui/controls';
 import { headerField } from '../ui/headerpick';
-import { parseFile, serializeSheet } from '../core/parser';
+import { serializeSheet } from '../core/parser';
+import { openFile, onLeave } from '../core/workspace';
 import { downloadBlob } from '../core/fileio';
 import type { SheetData, ExportFormat } from '../core/types';
 
@@ -20,15 +21,18 @@ const AGGS = [
   { value: 'MAX', label: 'Max' },
 ];
 
-let tableName = '';
 let headers: string[] = [];
 let sheets: SheetData[] = [];
 let sheetIdx = 0;
 let fileBase = 'data';
 
 export function mountPivot(root: HTMLElement): void {
-  tableName = '';
   headers = [];
+  onLeave(() => {
+    // Nothing was loaded, so do not fetch the engine just to clear it.
+    if (sheets.length) void import('../core/duckdb').then((duck) => duck.dropTable(duck.PIVOT_TABLE));
+    sheets = [];
+  });
   root.innerHTML = `
     <div class="tool-body"><div id="dz"></div><div id="config"></div><div id="result"></div></div>`;
   root.querySelector('#dz')!.append(
@@ -41,7 +45,7 @@ export function mountPivot(root: HTMLElement): void {
         const cfg = root.querySelector<HTMLElement>('#config')!;
         cfg.innerHTML = `<div class="loading">Loading the engine and reading "${escapeHtml(file.name)}"…</div>`;
         try {
-          sheets = (await parseFile(file)).sheets;
+          sheets = (await openFile(file)).sheets;
           await useSheet(root, 0);
         } catch (e) {
           cfg.innerHTML = '';
@@ -55,9 +59,7 @@ export function mountPivot(root: HTMLElement): void {
 /** Load a sheet into the engine and offer its columns. */
 async function useSheet(root: HTMLElement, i: number): Promise<void> {
   const duck = await import('../core/duckdb');
-  await duck.resetTables();
-  tableName = duck.tableIdent(fileBase, new Set());
-  headers = await duck.registerSheet(tableName, sheets[i]);
+  headers = await duck.registerSheet(duck.PIVOT_TABLE, sheets[i]);
   sheetIdx = i;
   renderConfig(root);
 }
@@ -112,12 +114,12 @@ async function runPivot(root: HTMLElement, groups: string[], value: string, agg:
         ? `COUNT(DISTINCT ${q(value)})`
         : `${agg}(${q(value)})`;
   const label = `${agg === 'COUNT_DISTINCT' ? 'COUNT DISTINCT' : agg} of ${value}`;
+  const duck = await import('../core/duckdb');
   const sql =
     `SELECT ${groupList}, ${aggExpr} AS ${q(label)} ` +
-    `FROM ${tableName} GROUP BY ${groupList} ORDER BY ${groupList}`;
+    `FROM ${duck.PIVOT_TABLE} GROUP BY ${groupList} ORDER BY ${groupList}`;
 
   try {
-    const duck = await import('../core/duckdb');
     const { sheet, elapsedMs } = await duck.runQuery(sql);
     renderResult(host, sheet, elapsedMs);
   } catch (e) {

@@ -9,7 +9,7 @@ import { splitControls, type SplitChoice } from '../ui/splitrule';
 import { buildSplit, confirmSize, SPLIT_OUTPUTS, type SplitOutput } from '../ui/deliver';
 import { handOver } from '../ui/checks';
 import { el, button, selectField } from '../ui/controls';
-import { parseFile } from '../core/parser';
+import { openFile, onLeave } from '../core/workspace';
 import { applySplit, describeSplit, splitBySheet, UNMATCHED_KEY, type SplitPart } from '../core/transform';
 import type { Workbook } from '../core/types';
 
@@ -22,6 +22,7 @@ let choice: SplitChoice | { kind: SplitChoice['kind'] } = { kind: 'column' };
 
 export function mountSplit(root: HTMLElement): void {
   wb = null;
+  onLeave(() => (wb = null));
   output = 'xlsx';
   choice = { kind: 'column' };
   root.innerHTML = `
@@ -35,7 +36,7 @@ export function mountSplit(root: HTMLElement): void {
         fileName = file.name;
         baseName = file.name.replace(/\.[^.]+$/, '') || 'data';
         try {
-          wb = await parseFile(file);
+          wb = await openFile(file);
           sheetIdx = 0;
           renderConfig(root);
         } catch (e) {

@@ -8,7 +8,7 @@ import { selectField, button, el, escapeHtml } from '../ui/controls';
 import { tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { renderSheetPanel } from '../ui/datapanel';
 import { openDataPanel, closeDataPanel, setCrumb } from '../app/shell';
-import { parseFile } from '../core/parser';
+import { openFile } from '../core/workspace';
 import { headerField } from '../ui/headerpick';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
@@ -45,7 +45,8 @@ function reset(body: HTMLElement): void {
         const file = files[0];
         body.innerHTML = `<div class="loading">Parsing <strong>${escapeHtml(file.name)}</strong>…</div>`;
         try {
-          const wb = await parseFile(file);
+          const wb = await openFile(file);
+          if (!body.isConnected) return; // left while it was being read
           renderConfig(body, file.name, wb);
         } catch (e) {
           toast(`Could not parse "${file.name}": ${msg(e)}`, 'error', 8000);

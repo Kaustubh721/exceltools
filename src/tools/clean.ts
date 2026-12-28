@@ -11,7 +11,7 @@ import { cleanControls, CLEAN_DEFAULTS } from '../ui/cleanrules';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
 import { el, button, selectField } from '../ui/controls';
-import { parseFile } from '../core/parser';
+import { openFile, onLeave } from '../core/workspace';
 import { describeClean } from '../core/recipe';
 import { cleanSheet, type CleanResult } from '../core/transform';
 import type { Workbook, SheetData, ExportFormat } from '../core/types';
@@ -25,6 +25,7 @@ const opts = { ...CLEAN_DEFAULTS };
 
 export function mountClean(root: HTMLElement): void {
   wb = null;
+  onLeave(() => (wb = null));
   root.innerHTML = `
     <div class="tool-body"><div id="dz"></div><div id="config"></div><div id="result"></div></div>`;
   root.querySelector('#dz')!.append(
@@ -35,7 +36,7 @@ export function mountClean(root: HTMLElement): void {
         const file = files[0];
         fileName = file.name;
         try {
-          wb = await parseFile(file);
+          wb = await openFile(file);
           sheetIdx = 0;
           renderConfig(root);
         } catch (e) {
