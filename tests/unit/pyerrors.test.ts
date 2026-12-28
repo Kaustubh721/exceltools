@@ -24,6 +24,12 @@ describe('explainPythonError', () => {
     expect(ex.hint).toContain('Run all');
   });
 
+  it('says so when only the capitals are wrong', () => {
+    const ex = explainPythonError(tb("NameError: name 'df_bills' is not defined"), { names: ['df_Bill', 'df_Bills'] });
+    expect(ex.title).toBe('"df_bills" is spelt "df_Bills" here.');
+    expect(ex.hint).toContain('capital');
+  });
+
   it('says why an import cannot work offline', () => {
     const ex = explainPythonError(tb("ModuleNotFoundError: No module named 'requests'"));
     expect(ex.title).toContain('"requests" library isn\'t available');

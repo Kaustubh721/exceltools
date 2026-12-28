@@ -1,9 +1,11 @@
 // What a table is called in SQL and in Python.
 //
-// A sheet of a workbook takes the sheet's own name, because that says what it
-// holds: "By Product Sales.xlsx" has GLs and Period Filtered, not two of the
-// same. The file's name is used when the file has one sheet, and goes in front
-// when the sheet's name says nothing ("Sheet3") or two files share it.
+// File and sheet, with a capital on each word: By_Product_Sales_GLs. It says
+// where the rows came from, and two files with a sheet of one name stay apart.
+// A file with one sheet gives the file's name alone.
+//
+// SQL takes GLS and gls for one name and Python does not, so two names that
+// differ only in capitals are never given out.
 
 /** Where a table comes from. */
 export interface NameSource {
@@ -17,7 +19,6 @@ export interface NameSource {
 export type Naming = (label: string) => string;
 
 const FILE_TYPE = /\.(xlsx|xlsm|xlsb|xls|ods|csv|tsv|txt|pdf)$/i;
-const SAYS_NOTHING = /^(work)?(sheet|table|tab|page|data|export|results?|output)?[\s_-]*(\(?\d+\)?)?$/i;
 
 const SQL_MAX = 60;
 const PY_MAX = 50;
@@ -34,16 +35,16 @@ const SQL_WORDS = new Set(
 );
 
 const shape = (label: string, other: RegExp, max: number, empty: string): string => {
-  let name = label.trim().replace(FILE_TYPE, '').replace(other, '_').replace(/^_+|_+$/g, '').toLowerCase();
+  let name = label.trim().replace(FILE_TYPE, '').replace(other, '_').replace(/^_+|_+$/g, '');
   if (!name) name = empty;
   if (/^\d/.test(name)) name = `t_${name}`;
   return name.slice(0, max).replace(/_+$/, '');
 };
 
-/** A name SQL takes as it is, with no quotes. */
+/** A name SQL takes as it is, with no quotes. Capitals stay as they were typed. */
 export const sqlName: Naming = (label) => {
   const name = shape(label, /[^A-Za-z0-9]+/g, SQL_MAX, 'sheet');
-  return SQL_WORDS.has(name) ? `${name}_table` : name;
+  return SQL_WORDS.has(name.toLowerCase()) ? `${name}_table` : name;
 };
 
 /** A name Python takes after "df_". */
@@ -51,8 +52,9 @@ export const pyName: Naming = (label) => shape(label, /[^A-Za-z0-9_]+/g, PY_MAX,
 
 /** The name, or the name with a number if it is taken. Marks it as taken. */
 export function claim(name: string, used: Set<string>): string {
+  const lower = new Set([...used].map((u) => u.toLowerCase()));
   let free = name;
-  for (let n = 2; used.has(free); n++) free = `${name}_${n}`;
+  for (let n = 2; lower.has(free.toLowerCase()); n++) free = `${name}_${n}`;
   used.add(free);
   return free;
 }
@@ -60,12 +62,16 @@ export function claim(name: string, used: Set<string>): string {
 /** A label for messages, with everything in it. */
 export const sourceLabel = ({ file, sheet, table }: NameSource): string => [file, table ?? sheet].filter(Boolean).join(' › ');
 
-/** File and sheet. A long file name gives way, or it would push the sheet out. */
-function longLabel({ file, sheet, table }: NameSource): string {
+/** File, then sheet. A long file name gives way, or it would push the sheet out. */
+function fullLabel({ file, sheet, table }: NameSource): string {
   const own = table ?? sheet ?? '';
   const stem = file.replace(FILE_TYPE, '');
+  if (sqlName(own).toLowerCase() === sqlName(stem).toLowerCase()) return own; // Sales, not Sales_Sales
   return own ? `${stem.slice(0, Math.max(10, PY_MAX - own.length - 1))} ${own}` : stem;
 }
+
+/** By_Product_Sales_GLs: a capital on each word, and those already there kept. */
+const capitals = (name: string): string => name.replace(/(^|_)([a-z])/g, (_, gap: string, c: string) => gap + c.toUpperCase());
 
 /**
  * A name for each table waiting to be registered, all different, and none of
@@ -73,14 +79,5 @@ function longLabel({ file, sheet, table }: NameSource): string {
  */
 export function nameTables(sources: NameSource[], naming: Naming, taken: Iterable<string> = [], fixed: (string | undefined)[] = []): string[] {
   const used = new Set([...taken, ...fixed.filter((n): n is string => n !== undefined)]);
-  const short = sources.map((s) => {
-    const own = [s.table, s.sheet].find((n) => n !== undefined && !SAYS_NOTHING.test(n.trim()));
-    return naming(own ?? longLabel(s));
-  });
-  return sources.map((s, i) => {
-    const set = fixed[i];
-    if (set !== undefined) return set;
-    const shared = used.has(short[i]) || short.some((n, k) => k !== i && fixed[k] === undefined && n === short[i]);
-    return { s, name: shared ? naming(longLabel(s)) : short[i] };
-  }).map((x) => (typeof x === 'string' ? x : claim(x.name, used)));
+  return sources.map((s, i) => fixed[i] ?? claim(capitals(naming(fullLabel(s))), used));
 }

@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Eleven tools
-> live, plus native Excel Table import. 347 unit + 97 E2E tests in CI.
+> live, plus native Excel Table import. 349 unit + 97 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -231,7 +231,7 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **347 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **349 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
   error translation, draft storage and syntax highlighting — and **97 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
@@ -258,7 +258,7 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 347 unit tests (Vitest)
+npm run test       # 349 unit tests (Vitest)
 npm run test:e2e   # 97 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck

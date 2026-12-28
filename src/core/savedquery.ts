@@ -61,7 +61,7 @@ export function matchTables(sheets: { sheet: SheetData; label: string }[], setup
         const n = new Set(names.map(key).filter((h) => want.has(h))).size;
         if (n > hits) [header, hits] = [k, n];
       });
-      const named = key(label).replace(/[^a-z0-9]+/g, '_').includes(setup.name) ? 1 : 0;
+      const named = key(label).replace(/[^a-z0-9]+/g, '_').includes(setup.name.toLowerCase()) ? 1 : 0;
       return hits && hits >= setup.from.length / 2 ? [{ sheet: i, setup, header, score: hits / setup.from.length, named }] : [];
     }),
   );

@@ -529,7 +529,8 @@ function manage(name: string): void {
       tableName: (asked) => (asked === name ? name : duck.tableIdent(asked, new Set(tables.map((t) => t.name).filter((n) => n !== name)))),
       apply: async (next) => {
         await duck.insertTable(next.name, next.sheet);
-        if (next.name !== name) await duck.dropTable(name);
+        // To SQL, "gls" and "GLs" are one table, and it has just been replaced.
+        if (next.name.toLowerCase() !== name.toLowerCase()) await duck.dropTable(name);
         tables[tables.indexOf(table)] = { ...next, made: table.made, file: table.file };
         await remake(new Set([name, next.name]));
         await refresh();

@@ -67,12 +67,12 @@ test('SQL: clean the base table, then a repeated join is caught', async ({ page 
   const checks = page.locator('.sanity');
   await expect(checks.locator('summary')).toContainText('2 to look at');
   await checks.locator('summary').click();
-  await expect(checks).toContainText('"Amount" comes to 3,000. bills has 1,500, a difference of 1,500.');
+  await expect(checks).toContainText('"Amount" comes to 3,000. Bills has 1,500, a difference of 1,500.');
 
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download result")')]);
   expect(dl.suggestedFilename()).toBe('query_result.csv');
   await expect(page.locator('.checks-status')).toHaveText('The file is right, but 2 sanity checks need a look');
-  await expect(page.locator('.checks-steps')).toContainText('Table bills, cleaning step 1: Removed 1 row where "Inv" contains "total"');
+  await expect(page.locator('.checks-steps')).toContainText('Table Bills, cleaning step 1: Removed 1 row where "Inv" contains "total"');
   await expect(page.locator('.checks-table').last()).toContainText('bills.csv');
 });
 
@@ -119,7 +119,7 @@ test('Notebook: cleaning and checks survive saving and opening again', async ({ 
     await expect(cell).toHaveClass(/is-ok/, { timeout: 60_000 });
     await cell.locator('.sanity').waitFor();
   };
-  await run('df_bills.groupby(df_bills["Bill Date"].dt.month)["Amount"].sum().reset_index()');
+  await run('df_Bills.groupby(df_Bills["Bill Date"].dt.month)["Amount"].sum().reset_index()');
   await expect(cell.locator('.sanity summary')).toHaveText('Sanity checks 1 agrees');
   await cell.locator('.sanity summary').click();
   await cell.getByLabel('Figure', { exact: true }).fill('1500');
@@ -170,7 +170,7 @@ test('SQL: a saved query runs on next month\'s file, with columns moved', async 
   await page.click('button:has-text("Add check")');
   await page.getByLabel('Name for the saved query').fill('Vendor totals');
   await page.click('button:has-text("Save query")');
-  await expect(page.locator('.recipe-row')).toContainText('Vendor totalsUses bills, vendors');
+  await expect(page.locator('.recipe-row')).toContainText('Vendor totalsUses bills, Vendors');
 
   // What is kept is how, not what: no invoice numbers and no cities.
   const kept = await page.evaluate(() => JSON.stringify(localStorage));
@@ -182,17 +182,17 @@ test('SQL: a saved query runs on next month\'s file, with columns moved', async 
   await page.locator('.recipe-row').getByRole('button', { name: 'Use' }).click();
   await expect(page.locator('#work')).toContainText('bills, with columns Inv, Vendor, Bill Date, Amount');
   await dropFile(page, '.dropzone', 'purchase may.csv', MAY);
-  await expect(page.locator('#work')).toContainText('vendors, with columns Vendor, City');
+  await expect(page.locator('#work')).toContainText('Vendors, with columns Vendor, City');
   await dropFile(page, '.dropzone', 'party list.csv', VENDORS);
   await dropFile(page, '.dropzone', 'notes.csv', csv('Remark\nchecked\n'));
   await expect(page.locator('#work')).toContainText('The files match');
   await expect(page.locator('.sheet-stage-row input.col-name').nth(0)).toHaveValue('bills');
-  await expect(page.locator('.sheet-stage-row input.col-name').nth(1)).toHaveValue('vendors');
+  await expect(page.locator('.sheet-stage-row input.col-name').nth(1)).toHaveValue('Vendors');
   await expect(page.locator('.sheet-stage-row input[type=checkbox]').nth(2)).not.toBeChecked();
   await page.click('button:has-text("Register")');
   await page.waitForSelector('.sql-editor');
   await expect(page.locator('.sql-editor')).toHaveValue(query);
-  await expect(page.locator('.schema-name')).toHaveText(['bills', 'by_vendor', 'vendors']);
+  await expect(page.locator('.schema-name')).toHaveText(['Vendors', 'bills', 'by_vendor']);
   await page.locator('.schema-block', { hasText: 'bills' }).first().locator('.schema-open').click();
   await expect(page.locator('.prep-effect').first()).toHaveText('Removed 1 row where "Inv" contains "total", with Amount 2,000');
   await expect(page.locator('.tv-notes')).toContainText('New since the query was saved: "Branch"');
@@ -238,8 +238,8 @@ test('SQL: a step whose column has gone is left out and said, and the query surv
   await expect(page.locator('.tv-notes')).toContainText('This file has no "Inv"');
   await expect(page.locator('.tv-notes')).toContainText('Saved cleaning step 1 was left out, because it uses "Inv"');
   await page.click('button:has-text("Back to query")');
-  await expect(page.locator('#work')).toContainText('bills: Saved cleaning step 1 was left out');
-  await expect(page.locator('.schema-name')).toHaveText('bills');
+  await expect(page.locator('#work')).toContainText('Bills: Saved cleaning step 1 was left out');
+  await expect(page.locator('.schema-name')).toHaveText('Bills');
 
   await page.fill('.sql-editor', 'SELECT * FROM bills');
   page.on('dialog', (d) => void d.accept());
@@ -247,10 +247,10 @@ test('SQL: a step whose column has gone is left out and said, and the query surv
   await expect(page.locator('#work')).toBeEmpty();
   await page.locator('.recipe-row').getByRole('button', { name: 'Use', exact: true }).click();
   // The file already here goes back to be set up again, under the same name.
-  await expect(page.locator('.sheet-stage-row input.col-name')).toHaveValue('bills');
+  await expect(page.locator('.sheet-stage-row input.col-name')).toHaveValue('Bills');
   await page.click('button:has-text("Register")');
   await expect(page.locator('.sql-editor')).toHaveValue('SELECT Vendor FROM bills');
-  await expect(page.locator('.schema-name')).toHaveText('bills');
+  await expect(page.locator('.schema-name')).toHaveText('Bills');
 });
 
 test('SQL: a saved query knows an Excel Table again, with its names, types and left-out columns', async ({ page }) => {
@@ -304,7 +304,7 @@ test('the table view: figures for each column, editing in place, and no change l
   expect(await figures('Amount')).toEqual(['2', '1', '2 all', '500.00', '1,000.25', '1,500.25', '–']);
   expect(await figures('Vendor Code')).toEqual(['3', '–', '2', '–', '–', '–', 'V1 × 2']);
   // Text here, a number there: a join on it would not match.
-  await expect(page.locator('[data-column="Vendor Code"] .tv-note')).toContainText('a number in vendors');
+  await expect(page.locator('[data-column="Vendor Code"] .tv-note')).toContainText('a number in Vendors');
 
   const apply = page.locator('button:has-text("Apply changes")');
   await expect(apply).toBeDisabled();
@@ -314,9 +314,9 @@ test('the table view: figures for each column, editing in place, and no change l
   const asked: string[] = [];
   page.once('dialog', (d) => (asked.push(d.message()), void d.dismiss()));
   await page.locator('.schema-block', { hasText: 'vendors' }).locator('.schema-open').click();
-  await expect.poll(() => asked).toEqual(['Leave bills without applying your changes?']);
-  await expect(page.getByLabel('Table name', { exact: true })).toHaveValue('bills');
-  await expect(page.locator('.schema-block.is-active')).toHaveAttribute('data-table', 'bills');
+  await expect.poll(() => asked).toEqual(['Leave Bills without applying your changes?']);
+  await expect(page.getByLabel('Table name', { exact: true })).toHaveValue('Bills');
+  await expect(page.locator('.schema-block.is-active')).toHaveAttribute('data-table', 'Bills');
   await apply.click();
   await expect(page.locator('.schema-col-name').first()).toHaveText('Invoice');
   await expect(page.locator('.sql-editor')).toHaveValue('SELECT "Bill Date"');
@@ -339,7 +339,7 @@ test('health check: finds what is wrong, shows the rows, and a step settles it',
   await expect(twice.locator('.grid-row')).toHaveCount(2);
   await expect(twice.locator('.grid-row').first()).toContainText('Same as row 19');
   const [file] = await Promise.all([page.waitForEvent('download'), twice.getByRole('button', { name: 'Excel' }).click()]);
-  expect(file.suggestedFilename()).toBe('purchases_repeated_rows.xlsx');
+  expect(file.suggestedFilename()).toBe('Purchases_repeated_rows.xlsx');
   const out = XLSX.utils.sheet_to_json<string[]>(Object.values(XLSX.read(await readFile((await file.path())!)).Sheets)[0], { header: 1 });
   expect(out.map((r) => r.slice(0, 3))).toEqual([['Row in File', 'Reason', 'Voucher No'], [6, 'Same as row 19', 'PV-005'], [19, 'Same as row 6', 'PV-020']]);
 

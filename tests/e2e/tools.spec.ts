@@ -290,7 +290,7 @@ test('Query: the schema hands over to an AI assistant, with or without the data'
   // The default describes the tables and carries none of their contents.
   await page.click('button:has-text("Copy schema for AI")');
   const schema = await clip();
-  expect(schema).toContain('Table "staff"');
+  expect(schema).toContain('Table "Staff"');
   expect(schema).toMatch(/"Amt" (BIGINT|DOUBLE)/);
   expect(schema).not.toContain('Fin');
 

@@ -24,7 +24,7 @@ test('phone: a table opens from the list, and the list gets out of the way', asy
   await pick(page);
   // The name can be read and changed before it is registered.
   const name = page.locator('.sheet-stage-row input.col-name');
-  await expect(name).toHaveValue('purchase_register_april_2025');
+  await expect(name).toHaveValue('Purchase_Register_April_2025');
   expect((await name.boundingBox())!.width).toBeGreaterThan(200);
   await page.locator('button:has-text("Register")').tap();
   await expect(page.locator('.src-chip-name')).toBeVisible();

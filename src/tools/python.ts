@@ -276,10 +276,11 @@ function renderSetup(): void {
     ...state.pendingTables.map((def): NameSource => ({ file: def.source?.fileName ?? '', sheet: def.sheetName, table: def.name })),
   ];
   // An Excel Table keeps the name an older notebook knew it by.
-  const known = sources.map((x) => (x.table !== undefined && wanted.includes(pyName(x.table)) ? pyName(x.table) : undefined));
+  const want = (n: string): string | undefined => wanted.find((w) => w.toLowerCase() === n.toLowerCase());
+  const known = sources.map((x) => (x.table === undefined ? undefined : want(pyName(x.table))));
   const plain = nameTables(sources, pyName, taken, known);
-  const left = wanted.filter((w) => !plain.includes(w));
-  const fixed = plain.map((n, i) => (wanted.includes(n) ? n : i < state.pendingSheets.length ? left.shift() : undefined));
+  const left = wanted.filter((w) => !plain.some((n) => want(n) === w));
+  const fixed = plain.map((n, i) => want(n) ?? (i < state.pendingSheets.length ? left.shift() : undefined));
   const names = nameTables(sources, pyName, taken, fixed);
   const sheetRows = state.pendingSheets.map((p, i) => {
     const include = el('input', { type: 'checkbox', class: 'stage-include' }) as HTMLInputElement;
