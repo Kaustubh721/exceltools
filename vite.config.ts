@@ -43,7 +43,7 @@ export default defineConfig({
         // tool loads them; they then stay available offline (CacheFirst).
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.includes('duckdb') || url.pathname.endsWith('.wasm'),
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && (url.pathname.includes('duckdb') || url.pathname.endsWith('.wasm')),
             handler: 'CacheFirst',
             options: {
               cacheName: 'duckdb-engine',
@@ -54,7 +54,7 @@ export default defineConfig({
           {
             // Python engine (Pyodide core + wheels): cached on first use of the
             // Python tool, then available offline. Excluded from precache above.
-            urlPattern: ({ url }) => url.pathname.includes('/pyodide/'),
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.includes('/pyodide/'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'python-engine',

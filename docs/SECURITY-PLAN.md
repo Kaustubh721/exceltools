@@ -46,11 +46,11 @@ overselling.
 Verified during this audit rather than assumed. These are the load-bearing
 controls, and they are genuinely well-founded:
 
-- **No network egress is possible.** `connect-src 'self'` is enforced by the
-  browser, not by application code, and there is no server to receive anything.
-  A CI test drives the real app and fails the build if any request leaves the
-  origin. This is the single strongest property the product has: it means that
-  even a *successful* code-execution attack cannot exfiltrate client data.
+- **The browser blocks requests to other sites.** `connect-src 'self'` is enforced by
+  the browser, not by application code. *Corrected in December 2026: this first said no
+  egress was possible. The workers were not covered; see FIXED-10.* CI now tries to get
+  out from every worker. Code that ran in the page itself could still move the page to
+  another address, so this is a strong limit and not a proof.
 - **Processing is isolated.** Spreadsheet parsing, SQL and Python all run in Web
   Workers, off the main thread; the engines are WebAssembly, which has no
   ambient authority. Pyodide's filesystem is in memory — a notebook cell cannot
@@ -214,6 +214,27 @@ what makes it directly testable: 18 unit tests, including the attribute-breakout
 payload above, plus an end-to-end test that converts a hostile workbook and
 asserts the downloaded file contains no `<img`, no `<script>` and no `data-v`.
 
+### FIXED-10 — SQL and Python could reach any website · *was: High*
+
+The policy in `index.html` covers the page, not a worker started from its own address.
+A static host sends no policy with the worker's script, so the parser, DuckDB, Pyodide
+and pdf.js workers had none. Shown with a listener on another origin: `COPY … TO
+'http://…'` and `read_csv('http://…')` in SQL, and `fetch`, `XMLHttpRequest` and a
+WebSocket from a Python cell, all got through. So did a form sent from the page. The
+offline copy was open in the same way.
+
+Two routes make it matter: a notebook from someone else (T2), and SQL or Python from an
+assistant or a web page, pasted and run. Nothing in the app itself sent anything.
+
+This audit had said "No network egress is possible" and called it verified. It was not:
+the test only watched normal use, and nothing had tried to get out.
+
+**Fixed:** all workers are started from a blob by `src/core/sealed-worker.ts` and take
+over the page's policy. `Worker` and `caches` are removed inside them, `form-action 'none'` is added,
+DuckDB's add-on downloads are off, and the offline launcher sends `connect-src 'self'`
+as a header too. `tests/e2e/escape.spec.ts` tries each route from each worker; all of it
+fails on the version before. What is still not covered is listed in `SECURITY.md`.
+
 ### CLOSED — `xlsx` carried two published advisories · **was High** (OPEN-1)
 
 `xlsx@0.18.5`: GHSA-4r6h-8v6p-xvw6 (prototype pollution) and GHSA-5pgg-2g8v-p4x9
@@ -322,7 +343,7 @@ For the IT administrator, in order, each independent of the others:
 ```
 npm ci && npm audit --omit=dev       # expect clean once OPEN-1 is closed
 npm run build                        # fails loudly if any wheel fails its digest
-npm test && npm run test:e2e         # includes the no-exfiltration guard
+npm test && npm run test:e2e         # includes the attempts to send data out
 ```
 
 Then the observational checks in
@@ -333,7 +354,7 @@ tab during real use.
 ---
 
 **Audit date:** 25 July 2026 · **Reviewed again:** 26 July 2026
-**Fixed:** 10 · **Open:** 3 (2 Medium, 1 Low) · **Blocking approval:** none (OPEN-1 closed December 2026).
+**Fixed:** 11 · **Open:** 3 (2 Medium, 1 Low) · **Blocking approval:** none (OPEN-1 closed December 2026).
 
 The 26 July pass was a full read of the repository rather than a diff review. It
 found one High (FIXED-9, HTML export) in code that had been shipping since Phase

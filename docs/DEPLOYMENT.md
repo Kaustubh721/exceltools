@@ -41,6 +41,8 @@ Verified end-to-end: the packaged build runs the DuckDB engine offline and makes
 - Some browsers block `WebAssembly.instantiateStreaming` and worker module
   loading from `file://`.
 - CSP behaves more predictably over HTTP(S).
+- If the host can send headers, send `Content-Security-Policy: connect-src 'self';
+  frame-ancestors 'none'`. The app sets the first itself; the header is a second lock.
 
 If an internal host is impossible, the app still degrades to a working (non-PWA,
 online-cache-less) mode from `file://`, but validate this explicitly.

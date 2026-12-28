@@ -8,6 +8,8 @@
 // fonts, and no fetching of any kind. Combined with `connect-src 'self'` that
 // makes PDF import as offline as the rest of the suite — the worker is bundled
 // and served same-origin, never from a CDN.
+import pdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker&url';
+import { sealedWorker } from './sealed-worker';
 import type { PdfPage, TextRun } from './pdftable';
 
 /** Raised when the file is encrypted. Indian bank statements routinely are —
@@ -22,19 +24,14 @@ export class PdfPasswordRequired extends Error {
 type PdfJs = typeof import('pdfjs-dist');
 let lib: PdfJs | null = null;
 
-/** Load pdf.js and point it at the bundled worker. The `new URL(...,
- *  import.meta.url)` form is what lets the bundler emit the worker as a
- *  same-origin asset — a CDN workerSrc would be blocked by the CSP, which is
- *  the intended behaviour. */
+/** Load pdf.js and point it at the bundled worker, a file of this app. A CDN
+ *  workerSrc would be blocked by the CSP, which is the intended behaviour. */
 async function getLib(): Promise<PdfJs> {
   if (lib) return lib;
   // The "legacy" build carries stand-ins for JavaScript newer than about a year.
   // The normal one fails on the older Chrome and Edge many offices still run.
   const mod = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as PdfJs;
-  mod.GlobalWorkerOptions.workerPort = new Worker(
-    new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url),
-    { type: 'module' },
-  );
+  mod.GlobalWorkerOptions.workerPort = sealedWorker(pdfWorker, 'module');
   lib = mod;
   return lib;
 }

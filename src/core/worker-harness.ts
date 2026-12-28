@@ -1,6 +1,7 @@
 // Worker harness: owns the single parser worker and turns its message-passing
 // into clean promises. One instance is shared app-wide (see parser.ts).
-import ParserWorker from '../workers/parser.worker?worker';
+import parserWorker from '../workers/parser.worker?worker&url';
+import { sealedWorker } from './sealed-worker';
 import type { WorkerRequest, WorkerResponse } from './types';
 
 // Omit that distributes over a union, so each request variant keeps its own
@@ -40,7 +41,7 @@ export class WorkerHarness {
   }
 
   private spawn(): Worker {
-    const w = new ParserWorker();
+    const w = sealedWorker(parserWorker, 'module');
     w.onmessage = (ev: MessageEvent<WorkerResponse>) => this.handle(ev.data);
     // A worker that dies takes every in-flight request with it. Parsing a file
     // near the size limit can exhaust the tab (see docs/PERFORMANCE.md), so this
