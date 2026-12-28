@@ -18,8 +18,9 @@ const MIME = {
 // Security headers, matching serve.py. The app carries its own Content-Security
 // -Policy in a <meta> tag, but frame-ancestors cannot be expressed there — it
 // has to be a real header — so the launcher adds it and a few companions.
+// connect-src is repeated as a second lock: a header also covers a worker.
 const SECURITY_HEADERS = {
-  'Content-Security-Policy': "frame-ancestors 'none'",
+  'Content-Security-Policy': "frame-ancestors 'none'; connect-src 'self'",
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',

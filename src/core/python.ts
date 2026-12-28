@@ -8,7 +8,8 @@
 // neither GitHub Pages nor a file:// offline copy can provide. So Stop kills the
 // worker and boots a fresh one; the tool re-registers the tables afterwards and
 // tells the user their variables are gone. Honest and instant beats unavailable.
-import PythonWorker from '../workers/python.worker?worker';
+import pythonWorker from '../workers/python.worker?worker&url';
+import { sealedWorker } from './sealed-worker';
 import type { SheetData, CellValue } from './types';
 import type { NotebookOutput } from './notebook';
 
@@ -56,7 +57,7 @@ function indexURL(): string {
 export function initPython(): Promise<EngineInfo> {
   if (readyPromise) return readyPromise;
   readyPromise = new Promise((resolve, reject) => {
-    const w = new PythonWorker();
+    const w = sealedWorker(pythonWorker, 'module');
     worker = w;
     w.onmessage = (ev) => {
       const m = ev.data;

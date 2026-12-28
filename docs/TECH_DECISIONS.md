@@ -13,8 +13,8 @@ internal static host, or PWA install).
 ## Decision 1 — Fully client-side, static bundle
 
 - No server, no API. The whole app is HTML + JS + CSS + WASM served statically.
-- Strong privacy story: data physically cannot leave the PC (enforced by CSP
-  `connect-src 'self'`).
+- Strong privacy story: the browser blocks requests to other sites (CSP
+  `connect-src 'self'`, workers included: Decision 26).
 - Deploys from a network share, internal static host, or PWA install with no
   admin rights.
 
@@ -59,7 +59,8 @@ request/response harness. The main thread only ever touches UI state.
 
 - `base: './'` so the bundle runs from any path depth, share, or internal host.
 - CSP forbids all external hosts. `script-src` includes `'wasm-unsafe-eval'`
-  (required to compile WASM); `connect-src 'self'` guarantees no exfiltration.
+  (required to compile WASM); `connect-src 'self'` blocks requests to other sites
+  (Decision 26 for workers).
 
 ## Decision 7 — Native Excel Table extraction from the zip (post-Phase 4)
 
@@ -417,6 +418,19 @@ The box shows the name exactly as it will be registered, and a name that is type
 its capitals. SQL ignores capitals and Python does not, so two names that differ only in
 capitals are never given out. A table called "Order" becomes `Order_table`, because SQL
 does not take `order` without quotes. Names saved in a query or a notebook are kept.
+
+## Decision 26 — Workers start from a blob
+
+A policy in a `<meta>` tag does not reach a worker started from its own address. SQL and
+Python run in workers, so they could contact any site. A header would settle it, but
+GitHub Pages cannot send one. By the web standard, a worker started from a blob takes
+over the page's policy (tested in Chromium only), so `core/sealed-worker.ts` starts each worker with a two-line script
+that loads the real one. It also removes `Worker` inside, or code there could start an
+uncovered one, and `caches`, which holds the saved copy of the app.
+
+The cost: DuckDB can no longer fetch its add-ons, so SQL has no JSON or Excel functions.
+They were third-party code, downloaded while in use. If they are needed, the add-on
+files should be shipped with the app.
 
 ## Open risks carried into later phases
 

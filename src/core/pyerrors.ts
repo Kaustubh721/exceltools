@@ -128,6 +128,13 @@ export function explainPythonError(raw: string, ctx: ExplainContext = {}): Expla
     });
   }
 
+  if (etype === 'URLError' || /NetworkError|Failed to fetch|Failed to load 'https?:/.test(message)) {
+    return at({
+      title: 'This notebook cannot open web addresses.',
+      hint: 'That is deliberate, so that no data leaves this computer. Download the file yourself and add it with the drop area at the top.',
+    });
+  }
+
   if (/Can only use \.dt accessor/.test(message)) {
     return at({
       title: 'That column holds text, not dates.',

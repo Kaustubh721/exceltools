@@ -12,6 +12,7 @@ import mvp_wasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url';
 import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url';
 import eh_wasm from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import eh_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
+import { sealedWorker } from './sealed-worker';
 import { figure } from './transform';
 import { isoToSerial } from './dates';
 import type { SheetData, CellValue } from './types';
@@ -26,10 +27,15 @@ async function getDB(): Promise<duckdb.AsyncDuckDB> {
       mvp: { mainModule: mvp_wasm, mainWorker: mvp_worker },
       eh: { mainModule: eh_wasm, mainWorker: eh_worker },
     });
-    const worker = new Worker(bundle.mainWorker!);
+    const worker = sealedWorker(bundle.mainWorker!, 'classic');
     const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
     const db = new duckdb.AsyncDuckDB(logger, worker);
     await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+    // Left to itself, DuckDB fetches add-ons from its own site when a query uses a
+    // JSON or Excel function. The policy blocks that; this stops it from trying.
+    const conn = await db.connect();
+    await conn.query('SET autoinstall_known_extensions = false; SET autoload_known_extensions = false;');
+    await conn.close();
     return db;
   })();
   return dbPromise;
@@ -135,13 +141,27 @@ export interface QueryOutcome {
   elapsedMs: number;
 }
 
+/** The two failures that come from working offline, in plain words. */
+export function explainSqlError(message: string): string {
+  if (/NetworkError|https?:\/\/\S+' failed/i.test(message) && !/extensions\.duckdb\.org/.test(message)) {
+    return 'SQL here cannot open or write to web addresses, so that no data leaves this computer. Download the file yourself and add it as a table.';
+  }
+  const addOn = /extensions\.duckdb\.org|function signature mismatch/i.test(message) ? 'an' : /in the (\w+) extension/i.exec(message)?.[1];
+  if (addOn) {
+    return `This uses ${addOn === 'an' ? 'an add-on' : `the "${addOn}" add-on`} of DuckDB, which is not part of this app and is not fetched from the internet. Text, date and number functions work without it.`;
+  }
+  return message;
+}
+
 /** Run a SQL statement and return the result as a SheetData grid. */
 export async function runQuery(sql: string): Promise<QueryOutcome> {
   const db = await getDB();
   const conn = await db.connect();
   const started = performance.now();
   try {
-    const table = await conn.query(sql);
+    const table = await conn.query(sql).catch((e: unknown) => {
+      throw new Error(explainSqlError(e instanceof Error ? e.message : String(e)));
+    });
     const headers = table.schema.fields.map((f) => f.name);
     const rows: CellValue[][] = [];
     for (const row of table.toArray()) {

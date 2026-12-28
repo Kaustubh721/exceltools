@@ -42,7 +42,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     SECURITY_HEADERS = {
         # Nothing may frame this page: no clickjacking a click onto a control
         # that exports or clears a user's data.
-        "Content-Security-Policy": "frame-ancestors 'none'",
+        "Content-Security-Policy": "frame-ancestors 'none'; connect-src 'self'",
         "X-Frame-Options": "DENY",  # for anything that predates frame-ancestors
         # Never let the browser second-guess a declared type into something
         # executable.

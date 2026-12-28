@@ -30,16 +30,23 @@ The reason firms ban online spreadsheet tools is **exfiltration**: client data
 leaving the machine. ExcelTools addresses this not by policy but by construction.
 
 The application declares a browser-enforced rule (a Content Security Policy) that
-permits it to talk to *no network address whatsoever* other than the folder it was
+permits it to talk to *no network address* other than the place it was
 loaded from. This is enforced by the browser itself, not by the application's own
 code, so a bug in the application cannot defeat it. There is also no server to send
 anything to: the product is a folder of static files.
 
-That claim is **tested automatically on every change**. A test drives the real
-application through real work — loading files, running the SQL engine, running
-Python — while recording every network request the browser makes. If any request
-goes anywhere else, the build fails and the change cannot ship. See §B4 to watch
-this yourself.
+That claim is **tested automatically on every change**, in two ways. One test drives
+the application through normal work and records every network request. Another tries to
+send data to an outside address from the page, from SQL, from Python and from each
+background process. If anything arrives, the check fails. See §B4 to watch this yourself.
+
+> **Correction, December 2026.** Earlier versions of this pack said the rule covered
+> everything. It did not. The background processes that run SQL and Python were outside
+> it, so SQL or Python containing a web address could have sent data out. The
+> application never did so itself. This is fixed, and the fix is tested. **If an
+> earlier version was approved, or an earlier offline copy is in use, replace it.** Ask
+> anyone who ran SQL or Python from an outside source whether it contained a web
+> address.
 
 ### A3. What could still go wrong
 
@@ -57,13 +64,15 @@ you would be accepting.
 | R9 | A **notebook file from a colleague** is code, and could be run without being read. | — | **Closed.** Opening one blocks execution until you confirm you have read its steps. |
 | R5 | **Key-person risk.** One person wrote and maintains this. There is no second maintainer today. | Medium | Not a technical risk; a continuity risk. Raised deliberately — see §A5. |
 | R6 | **Numerical correctness is asserted by tests, not by an independent validation.** The tests prove the code behaves as written. | Medium | See §A4. This is the risk most relevant to audit work. |
+| R11 | **SQL and Python could reach outside addresses** in versions before the December 2026 fix. | — | **Closed.** Every background process is now under the browser's rule. See §A2. |
+| R12 | A user can **copy real rows** with "Copy with first 5 rows" and paste them into an online AI tool. | Medium | A matter of firm policy. The button says it copies rows, and a separate button copies column names only. |
 | R7 | If the **hosted** copy is used, the machine fetches the application from GitHub each visit. | Low | Avoidable entirely: use the offline copy (§B2). No client data is involved either way. |
 
 ### A4. What this pack does **not** claim
 
 It does not claim the figures are right.
 
-There are 111 automated tests covering the transformation logic and 41 covering the
+There are 351 automated tests covering the transformation logic and 101 covering the
 application end to end. Those prove the software does what its author intended. They
 are not an independent reconciliation of ExcelTools output against Excel output on a
 body of real firm data — particularly for Indian date formats, lakh/crore separators,
@@ -124,9 +133,8 @@ Now **disconnect the network** — pull the cable, turn off Wi-Fi — and use th
 drop a spreadsheet in, convert it, run a SQL query, run the Python notebook.
 Everything works.
 
-**What to conclude:** it has no dependency on any outside service. It cannot be
-sending anything anywhere, because there is nowhere for it to send to and it works
-perfectly with nothing to send to.
+**What to conclude:** it has no dependency on any outside service. This alone does not
+show that nothing is sent when the network is on; §B3 and §B4 do that.
 
 > A small local server is used only because browsers refuse to run this class of
 > feature from a bare file path. It listens on `127.0.0.1` — this machine only — and
@@ -144,6 +152,12 @@ connect-src 'self'
 
 That instruction tells the browser: this page may open network connections **only**
 back to where it came from. The browser enforces it. The page cannot override it.
+The background processes for SQL and Python are started in a way that puts them under
+the same rule. To see it, run this in the Query tool. It should be refused:
+
+```
+SELECT * FROM read_csv_auto('https://example.com/test.csv')
+```
 
 In the same line you will also see `script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'`.
 The `'unsafe-eval'` looks alarming and deserves an explanation: it is required by the
@@ -250,11 +264,11 @@ run it again before each release. §5 records the one that was open until Decemb
 
 | Control | Mechanism | Enforced by |
 |---|---|---|
-| No exfiltration | `connect-src 'self'` | Browser |
+| No requests to other sites | `connect-src 'self'` and `form-action 'none'`; workers take over the same policy (`src/core/sealed-worker.ts`) | Browser |
 | No third-party code at runtime | `script-src 'self'`; all dependencies bundled at build; no CDN | Browser + build |
 | No inline script | no `'unsafe-inline'` in `script-src` | Browser |
 | No plugins/embeds | `object-src 'none'` | Browser |
-| Regression-proofed | E2E test fails the build on any cross-origin request | CI |
+| Regression-proofed | E2E tests watch normal use, and try to send data out from every worker | CI |
 | Output escaping | one shared `escapeHtml`, unit-tested; DOM built via `textContent` elsewhere | Code + tests |
 
 ### C3. Handling of untrusted input
@@ -315,8 +329,9 @@ contacts nothing.
 | Item | Value |
 |---|---|
 | Reviewed | 25 July 2026 |
-| Tests at review | 111 unit, 41 end-to-end, all passing |
+| Tests at review | 111 unit, 41 end-to-end, all passing. December 2026: 351 unit, 101 end-to-end |
 | Open issues | 3, none blocking approval. The library advisories were closed in December 2026 (§5) |
+| Fixed since | SQL and Python could reach outside addresses (§A2), December 2026 |
 | Fixed while preparing this pack | 8 items — 3 HTML-injection defects (§C3), unverified build-time downloads, CI token scope, security headers on the offline launcher, spreadsheet formula injection on export, and unreviewed notebook execution. Full register in `SECURITY-PLAN.md` |
 | Still open | 4 — one High (§5), the rest tracked in `SECURITY-PLAN.md` |
 | Not independently validated | numerical correctness vs Excel (§A4) |

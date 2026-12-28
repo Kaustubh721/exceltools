@@ -18,7 +18,9 @@ states what that means technically and how it is enforced and tested.
 
 **Attested by test:** `tests/e2e/privacy.spec.ts` exercises the light and
 intermediate tiers (including loading the DuckDB engine and running a query) and
-fails if *any* network request leaves the origin. It runs in CI on every PR.
+fails if *any* network request leaves the origin. `tests/e2e/escape.spec.ts` goes
+further: it tries to send data to another site from the page, from SQL, from Python and
+from inside every worker, and fails if anything arrives. Both run in CI on every PR.
 
 ## Content Security Policy
 
@@ -34,9 +36,36 @@ Set in `index.html` and served with the app:
 | `connect-src` | `'self'` | **Blocks all outbound fetch/XHR/WebSocket to other origins** |
 | `object-src` | `'none'` | No plugins |
 | `base-uri` | `'self'` | Prevents base-tag hijacking |
+| `form-action` | `'none'` | No form can be sent anywhere; `connect-src` does not cover forms |
 
 `connect-src 'self'` is the load-bearing line: even if a dependency tried to phone
 home, the browser would block it.
+
+### Workers, and the gap closed in December 2026
+
+A policy in a `<meta>` tag covers the page. **It does not cover a worker started from
+its own address**, which follows the headers its script came with, and GitHub Pages
+sends none. Until December 2026 this document said data could not leave. That was wrong:
+SQL such as `COPY … TO 'https://…'`, or Python that opened a web address, could send it
+out. Nothing in the app did so, but code pasted into it could.
+
+Every worker is now started by `src/core/sealed-worker.ts`, from a blob, which takes
+over the page's policy. `Worker` is removed inside, so that code there cannot start a
+second one outside it, and so is `caches`, so that it cannot change the saved copy of
+the app. The tests run in Chromium, the engine of Chrome and Edge. Firefox and Safari
+follow the same web standard but have not been tested. A unit test fails if a worker is started anywhere else. DuckDB's
+own download of add-ons is switched off, so JSON and Excel functions in SQL are not
+available.
+
+**What the policy still does not cover:**
+
+- Moving the page itself to another address. Only the app's own code runs in the page;
+  SQL and Python do not, and cell contents are shown as text.
+- Requests back to the site the app came from. On the hosted copy that is GitHub, which
+  could see an address asked for, though no one else could. The offline copy has no such
+  site.
+- What a person copies or downloads. "Copy with first 5 rows" puts real rows on the
+  clipboard, and pasting them into an online assistant sends them out.
 
 **CSP proven in practice:** during the Excel-Table feature we attempted to use
 `apache-arrow` for DuckDB registration; its code generation calls
@@ -52,8 +81,8 @@ evaluates strings at engine init (`ASM_CONSTS = eval(...)`) and cannot run
 without it — verified by a spike that failed under the strict policy and passed
 with the relaxation. Accepted deliberately, with these boundaries:
 
-- **The privacy guarantee is unchanged.** `connect-src 'self'` still blocks all
-  outbound traffic, and the CI no-exfiltration E2E keeps enforcing it.
+- `connect-src 'self'` still blocks traffic to other sites, in the page and, since
+  December 2026, in the workers (see above).
 - `script-src 'self'` still forbids loading any third-party script.
 - What `'unsafe-eval'` concedes: if an XSS injection existed, injected code
   could use eval. The app renders all cell content HTML-escaped, has no server,
@@ -62,7 +91,7 @@ with the relaxation. Accepted deliberately, with these boundaries:
 ## Storage & caching
 
 - **Nothing is ever uploaded.** Everything below stays inside this browser
-  profile on this machine; `connect-src 'self'` makes leaving impossible.
+  profile on this machine.
 - **No spreadsheet file is persisted.** Uploaded files live only in memory for
   the duration of a task, in every tool.
 - **Three things are kept, by design. First, the Python notebook draft.** So that a crashed
