@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Eleven tools
-> live, plus native Excel Table import. 361 unit + 110 E2E tests in CI.
+> live, plus native Excel Table import. 376 unit + 117 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -62,6 +62,16 @@ A file added in any tool is offered in every other, one click away under the *Ad
 box. **Files** in the top bar lists them, and removes them. They are held in the tab only
 and go when it is closed or reloaded. A header row chosen in one tool holds in the rest.
 If the file is changed on the computer afterwards, the app says so when it is next used.
+
+### Pass a result to the next tool
+
+**Use in another tool** sits beside every download, PDF tables included. It opens the
+result in the tool you choose, with no file saved in between. **Files** keeps each result,
+and *How it was made* lists every step back to the file it started from: what was done,
+rows in and out, and whether they agreed. The Checks panel shows the same after a
+download. Results go when the tab is closed, so download the ones you need. Merge and
+Recipes warn when two of their sheets rest on the same sheet of the same file, since rows
+in both would be counted twice.
 
 ### Query workflow (built for non-engineers)
 
@@ -238,9 +248,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **361 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **376 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **110 E2E tests**
+  error translation, draft storage and syntax highlighting — and **117 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -265,8 +275,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 361 unit tests (Vitest)
-npm run test:e2e   # 110 E2E tests (Playwright, against the production build)
+npm run test       # 376 unit tests (Vitest)
+npm run test:e2e   # 117 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```

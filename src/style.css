@@ -144,6 +144,36 @@ html, body { overflow: hidden; }
 .files-text { display: flex; flex-direction: column; min-width: 0; }
 .files-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px var(--rgy-font-body); }
 .files-meta { color: var(--rgy-ink-faint); font-size: 13px; }
+.files-group { margin: 16px 0 6px; font: 600 14px var(--rgy-font-body); }
+.files-row:has(.files-how) { flex-wrap: wrap; }
+.files-row:has(.files-how) .files-text { flex: 1; }
+.files-how { flex: 1 0 100%; margin-top: -8px; font-size: 14px; }
+.files-how summary { width: fit-content; color: var(--rgy-green); cursor: pointer; }
+.trail-view { margin-top: 6px; }
+.trail { margin: 6px 0 0; padding-left: 20px; font-size: 14px; }
+.trail > li { margin-bottom: 8px; }
+.trail-facts { color: var(--rgy-ink-faint); font-size: 13px; }
+.trail-facts.needs-look { color: var(--rgy-ink); font-weight: 600; }
+.trail-steps { margin: 2px 0 0; padding-left: 16px; }
+.trail-steps li { overflow-wrap: anywhere; white-space: pre-wrap; }
+.pass-on { position: relative; align-self: flex-end; }
+.pass-on > summary { display: inline-flex; align-items: center; min-height: 38px; padding: 7px 16px; border: 1px solid var(--rgy-input); border-radius: var(--rgy-radius-sm); background: var(--rgy-panel); color: var(--rgy-ink); font: 500 14px var(--rgy-font-body); white-space: nowrap; cursor: pointer; list-style: none; }
+.pass-on > summary::-webkit-details-marker { display: none; }
+.pass-on > summary::after { content: '▾'; margin-left: 8px; font-size: 11px; }
+.pass-on > summary:hover, .pass-on[open] > summary { color: var(--rgy-green); border-color: var(--rgy-green); }
+.pass-on > summary:focus-visible, .pass-item:focus-visible { outline: 2px solid var(--rgy-green); outline-offset: 2px; }
+.pass-menu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; grid-template-columns: 1fr 1fr; width: 320px; max-width: calc(100vw - 40px); scroll-margin: 12px; padding: 6px; border: 1px solid var(--rgy-rule); border-radius: var(--rgy-radius-sm); background: var(--rgy-panel); box-shadow: 0 8px 24px rgb(0 0 0 / 14%); }
+.pass-item { min-height: 32px; padding: 5px 12px; border: 0; border-radius: 5px; background: none; color: var(--rgy-ink); font: 400 14px var(--rgy-font-body); text-align: left; cursor: pointer; }
+.pass-item:hover { background: var(--rgy-panel-subtle); color: var(--rgy-green); }
+.pass-keep { grid-column: 1 / -1; margin-top: 6px; border-top: 1px solid var(--rgy-rule); border-radius: 0 0 5px 5px; }
+@media (max-width: 640px) {
+  .config-bar > .pass-on { align-self: stretch; }
+  .config-bar > .pass-on > summary { justify-content: center; }
+  .config-bar > .pass-on .pass-menu { right: 0; width: auto; max-width: none; }
+  .pass-item { min-height: 44px; }
+}
+.pass-on.is-small > summary { min-height: 26px; padding: 2px 10px; font-size: 13px; }
+.pass-on.is-small .pass-menu { right: 0; left: auto; }
 .files-pop .btn-ghost { flex: none; min-height: 32px; padding: 5px 14px; }
 .help-pop h3 { margin: 0 0 4px; font: 500 20px var(--rgy-font-display); }
 .help-blurb { margin: 0 0 12px; color: var(--rgy-ink-soft); font-size: 14px; }
@@ -300,6 +330,7 @@ html, body { overflow: hidden; }
 .dz-file:hover { border-color: var(--rgy-green); color: var(--rgy-green); }
 .dz-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dz-file-meta { flex: none; color: var(--rgy-ink-faint); font: 400 13px var(--rgy-font-body); }
+.dz-file.is-result { border-left: 3px solid var(--rgy-green); }
 .dz-loaded .btn-ghost { min-height: 32px; padding: 5px 14px; }
 /* Once something is loaded, the results are the subject and the drop target is
    not; it stays available but stops owning the top of the screen. */

@@ -9,6 +9,8 @@ import { cleanControls, CLEAN_DEFAULTS } from '../ui/cleanrules';
 import { splitControls } from '../ui/splitrule';
 import { buildSheet, buildSplit, confirmSize, SPLIT_OUTPUTS } from '../ui/deliver';
 import { handOver } from '../ui/checks';
+import { passOn } from '../ui/passon';
+import { overlapNote } from '../ui/overlap';
 import { savedList } from '../ui/saved';
 import { el, button, selectField, checkboxList, radioGroup } from '../ui/controls';
 import { isSameFile, openFile, onLeave } from '../core/workspace';
@@ -317,10 +319,16 @@ function renderRun(root: HTMLElement): void {
           el('div', {}, ['Check the steps above before you run it. Saving the recipe again accepts the new columns.']),
         ])]
       : []),
+    ...overlapNote(chosen().map((i) => ({ label: i.source, sheet: i.sheet }))),
     el('div', { class: 'sheet-meta recipe-estimate' }, [estimate]),
     el('div', { class: 'config-bar' }, [
       outWrap,
       button('Run & download', () => run(root)),
+      passOn(() => {
+        const { parts, record } = work();
+        if (steps.split && !confirmSize(parts.length, 'sheets')) return null;
+        return { name: (recipe?.name ?? 'Recipe result').replace(/\./g, '-'), run: record, sheets: parts.map((p) => ({ ...p.sheet, name: p.key })) };
+      }),
       el('label', { class: 'field recipe-save' }, [el('span', { class: 'field-label' }, ['Recipe name']), name]),
       save,
     ]),
@@ -330,18 +338,24 @@ function renderRun(root: HTMLElement): void {
   );
 }
 
+/** Run it, and note what someone reading the steps needs to know. */
+function work(): { parts: ReturnType<typeof runRecipe>['parts']; record: ReturnType<typeof runRecipe>['run'] } {
+  const { parts, run: record } = runRecipe(chosen(), steps);
+  const moved = changes();
+  if (moved.length) record.steps.unshift(`Columns differ from the saved recipe: ${moved.join('; ')}`);
+  if (recipe) record.steps.unshift(`Used the settings of recipe "${recipe.name}"`);
+  return { parts, record };
+}
+
 async function run(root: HTMLElement): Promise<void> {
   try {
-    const { parts, run: record } = runRecipe(chosen(), steps);
+    const { parts, record } = work();
     if (!parts.length || !parts.some((p) => p.sheet.rows.length)) return toast('No rows are left to write.', 'warning');
     if (steps.split && !confirmSize(parts.length, steps.output)) return;
-    const moved = changes();
-    if (moved.length) record.steps.unshift(`Columns differ from the saved recipe: ${moved.join('; ')}`);
-    if (recipe) record.steps.unshift(`Used the settings of recipe "${recipe.name}"`);
     const base = (recipe?.name ?? 'result').replace(/[<>:"/\\|?*]/g, '_');
     const out = steps.split ? await buildSplit(parts, steps.output, base) : await buildSheet(parts[0].sheet, steps.output === 'csv' ? 'csv' : 'xlsx', base);
     toast(`Done → ${out.name}`, 'success', 3500);
-    if (steps.output !== 'csv') noticeIfPlain(chosen().map((i) => ({ fileName: i.file, sheet: i.sheet })));
+    if (steps.output !== 'csv') noticeIfPlain(chosen().map((i) => ({ fileName: i.file, sheet: i.sheet })), chosen().length > 1 || steps.addSource);
     await handOver(part(root, 'checks'), record, out);
   } catch (e) {
     toast(`Could not run: ${msg(e)}`, 'error', 8000);

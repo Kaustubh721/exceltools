@@ -8,6 +8,7 @@ import { measureFiles } from '../core/parser';
 import { formatBytes } from '../core/validation';
 import { buildEvidence, type Evidence, type Run } from '../core/evidence';
 import { findingList } from './sanity';
+import { stageFacts, stageList } from './trailview';
 import type { Delivery } from './deliver';
 
 /** Reading back costs as much memory as the first reading; past this it risks the tab. */
@@ -107,7 +108,8 @@ function render(ev: Evidence, out: Output, note: string, failed: boolean, reopen
     ...(ev.findings.length
       ? [el('h3', {}, ['Sanity checks']), ...ev.findings.flatMap((f) => [...(ev.findings.length > 1 ? [el('p', { class: 'sanity-name' }, [f.label])] : []), findingList(f.items)])]
       : []),
-    el('h3', {}, ['Steps']),
+    ...(ev.earlier.length ? [el('h3', {}, ['Earlier steps']), stageList(ev.earlier)] : []),
+    el('h3', {}, [ev.earlier.length ? 'Steps in this tool' : 'Steps']),
     el('ol', { class: 'checks-steps' }, ev.steps.map((s) => el('li', {}, [s]))),
     el('h3', {}, ['Files']),
     table(['', 'File', 'Rows', 'SHA-256 fingerprint'], [
@@ -121,6 +123,7 @@ function totalsNotes(ev: Evidence): string[] {
   const text = ev.totals.filter((t) => t.asText);
   const unread = ev.totals.filter((t) => t.unread);
   return [
+    ...(ev.earlier.some((s) => s.agrees === false) ? ['Rows or totals did not agree in an earlier step. This output rests on it, so do not rely on it until you know why.'] : []),
     ...(ev.totals.some((t) => t.state === 'explained') ? ['A total moved by more than the figures read from text explain. Look at that column.'] : []),
     ...(ev.totals.some((t) => t.state === 'bad') ? ['A total does not agree. Do not rely on this output until you know why.'] : []),
     ...(text.length ? [`Some figures are stored as text, and Excel's SUM will skip them: ${text.map((t) => `${t.label} (${num(t.asText)})`).join(', ')}. They are counted here.`] : []),
@@ -148,8 +151,9 @@ function asText(ev: Evidence, out: Output, note: string, status: string): string
     ...ev.totals.map((t) => `  ${t.label}: in ${num(t.input)}, ${t.fromText ? `read from text ${num(t.fromText)}, ` : ''}removed ${num(t.removed)}, out ${num(t.output)}, difference ${t.state === 'ok' ? 'none' : num(t.difference)}`),
     ...totalsNotes(ev),
     ...(ev.findings.length ? ['', 'Sanity checks:', ...ev.findings.flatMap((f) => f.items.map((i) => `  ${f.label}: ${i.state === 'ok' ? 'agrees' : i.state === 'look' ? 'LOOK AT THIS' : 'note'}: ${i.text}`))] : []),
+    ...(ev.earlier.length ? ['', 'Earlier steps:', ...ev.earlier.flatMap((s) => [`  ${s.tool} made "${s.name}". ${stageFacts(s)}`, ...s.steps.map((t) => `    ${t}`)])] : []),
     '',
-    'Steps:',
+    ev.earlier.length ? 'Steps in this tool:' : 'Steps:',
     ...ev.steps.map((s, i) => `  ${i + 1}. ${s}`),
   ].join('\n');
 }

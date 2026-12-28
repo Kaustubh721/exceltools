@@ -9,7 +9,9 @@ import { el, button, selectField } from '../ui/controls';
 import { createSourceBar } from '../ui/toolchrome';
 import { keepNames, tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { headerField } from '../ui/headerpick';
-import { openFile } from '../core/workspace';
+import { isWaiting, openFile } from '../core/workspace';
+import { passOn } from '../ui/passon';
+import type { Run } from '../core/evidence';
 import { buildDefaultSpec, pickColumns, typesOf } from '../core/source';
 import { buildBase, tableSteps, tableTallies, type BaseTable } from '../core/prepare';
 import { checkResult, limitOf, tablesInSql, type Control } from '../core/sanity';
@@ -87,7 +89,7 @@ export function mountQuery(root: HTMLElement): void {
     </div>`;
 
   renderSaved(root);
-  renderDropzone(root, !tables.length);
+  renderDropzone(root, !tables.length || isWaiting('query'));
   if (resuming) {
     renderSetup(root);
     void renderSchema();
@@ -432,7 +434,11 @@ async function saveWork(root: HTMLElement, field: HTMLInputElement, sql: string)
   }
 }
 
+/** Which drawing of the panel is the latest, so that two at once do not both stay. */
+let schemaTurn = 0;
+
 async function renderSchema(): Promise<void> {
+  const turn = ++schemaTurn;
   // Left while the files were still being read: the panel now belongs to another tool.
   if (!document.querySelector('#manage + #editor')) return;
   if (!tables.length) {
@@ -450,6 +456,7 @@ async function renderSchema(): Promise<void> {
   } catch {
     // Fall back to name-only pills if describe fails.
   }
+  if (turn !== schemaTurn || !document.querySelector('#manage + #editor')) return;
 
   // Two buttons rather than one with a tick-box: the second puts real cell
   // values from the file on the clipboard, and that is a decision the user
@@ -649,6 +656,29 @@ function renderResult(root: HTMLElement, sql: string, sheet: SheetData, elapsedM
   const limit = limitOf(sql);
   const checks = el('div');
 
+  const record = (old = false): Run => ({
+    inputs: [sheet],
+    results: [sheet],
+    totals: true,
+    sources: bases.filter((t) => !t.made).map((t) => t.raw),
+    tallies: tableTallies(bases),
+    findings: [{ label: 'Result', items: checkResult(sheet, bases, controls, limit) }],
+    steps: [
+      ...(work ? [`Used the saved query "${work.name}"`] : []),
+      ...tableSteps(bases),
+      ...bases.flatMap((t) => (t.made ? [`Table ${t.name} made by: ${t.made.sql}`] : [])),
+      `Query: ${sql}`,
+      ...(old ? ['Downloaded although the data changed after the query ran'] : []),
+    ],
+  });
+  const pass = passOn(() => {
+    if (host.querySelector('.nb-stale')) {
+      toast('Your data has changed since this ran. Run it again first.', 'warning', 5000);
+      return null;
+    }
+    return { name: (work?.name ?? 'Query result').replace(/\./g, '-'), run: record() };
+  });
+
   const dl = selectField('Download as', [
     { value: 'csv', label: 'CSV (.csv)' },
     { value: 'xlsx', label: 'Excel (.xlsx)' },
@@ -660,21 +690,7 @@ function renderResult(root: HTMLElement, sql: string, sheet: SheetData, elapsedM
     try {
       await handOverFile(
         checks,
-        {
-          inputs: [sheet],
-          results: [sheet],
-          totals: true,
-          sources: bases.filter((t) => !t.made).map((t) => t.raw),
-          tallies: tableTallies(bases),
-          findings: [{ label: 'Result', items: checkResult(sheet, bases, controls, limit) }],
-          steps: [
-            ...(work ? [`Used the saved query "${work.name}"`] : []),
-            ...tableSteps(bases),
-            ...bases.flatMap((t) => (t.made ? [`Table ${t.name} made by: ${t.made.sql}`] : [])),
-            `Query: ${sql}`,
-            ...(old ? ['Downloaded although the data changed after the query ran'] : []),
-          ],
-        },
+        record(Boolean(old)),
         await buildSheet(sheet, dl.select.value as ExportFormat, 'query_result'),
       );
     } catch (e) {
@@ -707,7 +723,7 @@ function renderResult(root: HTMLElement, sql: string, sheet: SheetData, elapsedM
   }, 'btn-ghost');
   keepBtn.title = 'Use this result as a table in your next query';
 
-  host.append(meta, el('div', { class: 'config-bar' }, [dl.wrap, dlBtn, el('div', { class: 'save-table' }, [keep, keepBtn])]), checks);
+  host.append(meta, el('div', { class: 'config-bar' }, [dl.wrap, dlBtn, pass, el('div', { class: 'save-table' }, [keep, keepBtn])]), checks);
   if (sheet.rows.length) {
     const view: SheetData = sheet.rows.length > PREVIEW_ROWS ? { ...sheet, rows: sheet.rows.slice(0, PREVIEW_ROWS) } : sheet;
     host.append(sanityBlock({ result: sheet, bases, controls, limit, onChange: (next) => (controls = next) }), createDataGrid(view, { formatted: true, sortable: true }));

@@ -8,7 +8,8 @@ import { columnLabels } from './transform';
 import { hintFromName } from './coltype';
 import { numberFromText } from './numtext';
 import type { Finding } from './sanity';
-import type { SheetData, SourceFile, CellValue } from './types';
+import { joinTrails, type Stage, type TrailFile } from './trail';
+import type { SheetData, CellValue } from './types';
 
 /** Where one sheet's data sits in an output file, and what its columns are. */
 export interface SheetLayout {
@@ -159,7 +160,9 @@ export interface TotalLine {
 
 export interface Evidence {
   ok: boolean;
-  sources: { file?: SourceFile; sheet: string; rows: number; titleRows: number }[];
+  sources: TrailFile[];
+  /** What was done to the inputs before this tool had them. */
+  earlier: Stage[];
   tallies: Tally[];
   totals: TotalLine[];
   /** Every column compared, including the ones not worth listing. */
@@ -225,9 +228,11 @@ export function buildEvidence(run: Run, written: Measure | null): Evidence {
   }
 
   const tallies = run.tallies ? [...run.tallies, reopened] : [rows];
+  const { files, stages } = joinTrails(run.sources ?? run.inputs);
   return {
-    ok: tallies.every((t) => t.ok) && lines.every((l) => l.state !== 'bad'),
-    sources: (run.sources ?? run.inputs).map((s) => ({ file: s.source, sheet: s.name, rows: s.rows.length, titleRows: s.titleRows ?? 0 })),
+    ok: tallies.every((t) => t.ok) && lines.every((l) => l.state !== 'bad') && stages.every((s) => s.agrees !== false),
+    sources: files,
+    earlier: stages,
     tallies,
     totals: lines,
     columnsChecked,

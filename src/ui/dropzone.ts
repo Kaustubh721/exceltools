@@ -2,7 +2,8 @@
 // reports results back through callbacks; it does not parse anything itself.
 import { pickFiles } from '../core/fileio';
 import { validateFile, SUPPORTED_EXTENSIONS } from '../core/validation';
-import { isUnchanged, onFilesChange, onLeave, openFiles, type OpenFile } from '../core/workspace';
+import { isUnchanged, onFilesChange, onLeave, openFiles, takeNext, type OpenFile } from '../core/workspace';
+import { parseHash } from '../app/router';
 import { button, el as make } from './controls';
 import { describeFile } from './filesmenu';
 import { toast } from './toast';
@@ -81,7 +82,13 @@ export function createDropzone(opts: DropzoneOptions): HTMLElement {
   wrap.className = 'dropzone-wrap';
   wrap.append(el);
   // PDFs are read by one tool only, so there is nothing to share there.
-  if (exts === SUPPORTED_EXTENSIONS) wrap.append(loadedFiles(opts));
+  if (exts === SUPPORTED_EXTENSIONS) {
+    wrap.append(loadedFiles(opts));
+    const route = parseHash(location.hash);
+    const sent = takeNext(route.name === 'tool' ? route.id : '');
+    // Once the tool has finished putting itself on the screen.
+    if (sent) queueMicrotask(() => opts.onFiles([sent]));
+  }
   return wrap;
 }
 
@@ -111,14 +118,20 @@ function loadedFiles(opts: DropzoneOptions): HTMLElement {
     host.replaceChildren(
       make('span', { class: 'dz-loaded-label' }, ['Already added:']),
       ...files.map((f) => {
-        const b = make('button', { class: 'dz-file', type: 'button', title: `Use ${f.name}` }, [
+        const b = make('button', { class: f.trail ? 'dz-file is-result' : 'dz-file', type: 'button', title: `Use ${f.name}` }, [
           make('span', { class: 'dz-file-name' }, [f.name]),
-          make('span', { class: 'dz-file-meta' }, [describeFile(f)]),
+          make('span', { class: 'dz-file-meta' }, [`${f.trail ? 'Result · ' : ''}${describeFile(f)}`]),
         ]);
         b.addEventListener('click', () => void use([f]));
         return b;
       }),
-      ...(opts.multiple && files.length > 1 ? [button(`Use all ${files.length}`, () => void use([...files]), 'btn-ghost')] : []),
+      // Apart, because a result and the file it was made from hold the same rows.
+      ...(opts.multiple
+        ? [
+            { what: 'files', list: files.filter((f) => !f.trail) },
+            { what: 'results', list: files.filter((f) => f.trail) },
+          ].flatMap(({ what, list }) => (list.length > 1 ? [button(`Use all ${list.length} ${what}`, () => void use(list), 'btn-ghost')] : []))
+        : []),
     );
   };
   render();

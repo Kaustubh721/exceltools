@@ -8,6 +8,8 @@ import { el, button, selectField } from '../ui/controls';
 import { headerField } from '../ui/headerpick';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
+import { passOn } from '../ui/passon';
+import type { Run } from '../core/evidence';
 import { openFile, onLeave } from '../core/workspace';
 import { columnLabels, diffSheets, type DiffOptions, type DiffResult } from '../core/transform';
 import type { Workbook, SheetData, ExportFormat } from '../core/types';
@@ -220,21 +222,22 @@ function renderResult(root: HTMLElement, a: SheetData, b: SheetData, result: Dif
     { value: 'xlsx', label: 'Excel (.xlsx)' },
     { value: 'csv', label: 'CSV (.csv)' },
   ], 'xlsx');
+  const side = (name: 'A' | 'B', rows: number, only: number) => ({
+    title: `File ${name}`,
+    lines: [{ label: 'Read', rows }, { label: `Only in ${name}`, rows: only }, { label: 'Changed', rows: summary.changed }, { label: 'Unchanged', rows: summary.same }],
+    ok: rows === only + summary.changed + summary.same,
+  });
+  const record: Run = {
+    inputs: [a, b],
+    results: [result.sheet],
+    tallies: [side('A', a.rows.length, summary.onlyA), side('B', b.rows.length, summary.onlyB)],
+    steps: [step],
+  };
   const dlBtn = button('Download diff', async () => {
     try {
       const out = await buildSheet(result.sheet, dl.select.value as ExportFormat, 'diff');
       toast(`Diff report downloaded → ${out.name}`, 'success', 3000);
-      const side = (name: 'A' | 'B', rows: number, only: number) => ({
-        title: `File ${name}`,
-        lines: [{ label: 'Read', rows }, { label: `Only in ${name}`, rows: only }, { label: 'Changed', rows: summary.changed }, { label: 'Unchanged', rows: summary.same }],
-        ok: rows === only + summary.changed + summary.same,
-      });
-      await handOver(checks, {
-        inputs: [a, b],
-        results: [result.sheet],
-        tallies: [side('A', a.rows.length, summary.onlyA), side('B', b.rows.length, summary.onlyB)],
-        steps: [step],
-      }, out);
+      await handOver(checks, record, out);
     } catch (e) {
       toast(`Download failed: ${msg(e)}`, 'error', 8000);
     }
@@ -245,7 +248,7 @@ function renderResult(root: HTMLElement, a: SheetData, b: SheetData, result: Dif
   host.append(
     chips,
     ...(notes.length ? [el('div', { class: 'stage-expects' }, notes.map((t) => el('div', {}, [t])))] : []),
-    el('div', { class: 'config-bar' }, [filterLabel, dl.wrap, dlBtn]),
+    el('div', { class: 'config-bar' }, [filterLabel, dl.wrap, dlBtn, passOn(() => ({ name: 'Comparison', run: record }))]),
     checks,
     gridHost,
   );

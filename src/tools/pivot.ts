@@ -9,6 +9,8 @@ import { headerField } from '../ui/headerpick';
 import { serializeSheet } from '../core/parser';
 import { openFile, onLeave } from '../core/workspace';
 import { downloadBlob } from '../core/fileio';
+import { passOn } from '../ui/passon';
+import { resultName } from '../core/trail';
 import type { SheetData, ExportFormat } from '../core/types';
 
 const PREVIEW_ROWS = 5000;
@@ -25,6 +27,7 @@ let headers: string[] = [];
 let sheets: SheetData[] = [];
 let sheetIdx = 0;
 let fileBase = 'data';
+let fileName = 'data';
 
 export function mountPivot(root: HTMLElement): void {
   headers = [];
@@ -41,6 +44,7 @@ export function mountPivot(root: HTMLElement): void {
       onWarning: (m) => toast(m, 'warning', 7000),
       onFiles: async (files) => {
         const file = files[0];
+        fileName = file.name;
         fileBase = file.name.replace(/\.[^.]+$/, '') || 'data';
         const cfg = root.querySelector<HTMLElement>('#config')!;
         cfg.innerHTML = `<div class="loading">Loading the engine and reading "${escapeHtml(file.name)}"…</div>`;
@@ -114,6 +118,7 @@ async function runPivot(root: HTMLElement, groups: string[], value: string, agg:
         ? `COUNT(DISTINCT ${q(value)})`
         : `${agg}(${q(value)})`;
   const label = `${agg === 'COUNT_DISTINCT' ? 'COUNT DISTINCT' : agg} of ${value}`;
+  const input = sheets[sheetIdx];
   const duck = await import('../core/duckdb');
   const sql =
     `SELECT ${groupList}, ${aggExpr} AS ${q(label)} ` +
@@ -121,14 +126,14 @@ async function runPivot(root: HTMLElement, groups: string[], value: string, agg:
 
   try {
     const { sheet, elapsedMs } = await duck.runQuery(sql);
-    renderResult(host, sheet, elapsedMs);
+    renderResult(host, input, sheet, elapsedMs, `Pivot: ${label}, grouped by ${groups.join(' and ')}`);
   } catch (e) {
     host.innerHTML = '';
     host.append(el('div', { class: 'sql-error' }, [`Pivot failed: ${msg(e)}. Tip: for Sum/Average the value column must be numeric.`]));
   }
 }
 
-function renderResult(host: HTMLElement, sheet: SheetData, elapsedMs: number): void {
+function renderResult(host: HTMLElement, input: SheetData, sheet: SheetData, elapsedMs: number, step: string): void {
   host.innerHTML = '';
   host.append(
     el('div', { class: 'sheet-meta' }, [
@@ -147,7 +152,7 @@ function renderResult(host: HTMLElement, sheet: SheetData, elapsedMs: number): v
     downloadBlob(blob, `${fileBase}_pivot.${ext}`);
     toast(`Pivot downloaded (.${ext})`, 'success', 3000);
   });
-  host.append(el('div', { class: 'config-bar' }, [dl.wrap, dlBtn]));
+  host.append(el('div', { class: 'config-bar' }, [dl.wrap, dlBtn, passOn(() => ({ name: resultName(fileName, 'pivot'), run: { inputs: [input], results: [sheet], tallies: [], steps: [step] } }))]));
 
   if (sheet.rows.length) {
     const view: SheetData = sheet.rows.length > PREVIEW_ROWS ? { ...sheet, rows: sheet.rows.slice(0, PREVIEW_ROWS) } : sheet;

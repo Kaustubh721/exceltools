@@ -455,6 +455,32 @@ Merge and Recipes no longer take the same sheet of the same file twice, because 
 click would double every total. Pivot had been clearing the whole SQL engine when it
 loaded a file, which deleted the tables of Query; it now has one table of its own.
 
+## Decision 28 — A result carries its path
+
+A result can be opened in the next tool without a download (`ui/passon.ts`). It joins the
+list of Decision 27 as an entry with no file behind it, so no tool had to learn a second
+way to open things.
+
+**The path travels with the rows** (`core/trail.ts`): the files at the start, and for each
+tool what it did, rows in and out, and whether they agreed. It is built from the same
+record the Checks panel uses. If a step did not agree, every later result says so. SQL,
+Python, Pivot and Compare make new tables, so their rows cannot be counted against those
+that went in. For them the path gives the counts and claims no agreement.
+
+**Results are never let go of to save memory**, as there is no file to read them from
+again. The user is told when they pass 200 MB. The same work done again takes the place of
+its first result.
+
+**What chaining broke, now tested** (`tests/unit/chain.test.ts`). A formatted export
+copies cells from the original file, so it has to be told of every change since:
+
+- a "whole sheet" export would have brought back rows an earlier tool had removed;
+- a second cleaning forgot the changes of the first;
+- another header row put changes on the wrong rows.
+
+**Not kept:** the formatting of a merged table that is merged again. Its cells lie in
+several files, and following them twice was not worth the code. The app says so.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

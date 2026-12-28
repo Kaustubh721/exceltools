@@ -168,3 +168,19 @@ test('reads a PDF in a browser without the newest JavaScript features', async ({
   await expect(page.locator('#found .file-list-head')).toContainText('2 table(s) found in 1 PDF(s)');
   expect(patched).toBeGreaterThan(0);
 });
+
+test('tables from a PDF go to another tool, and name the PDF they came from', async ({ page }) => {
+  await open(page);
+  await dropFile(page, '.dropzone', 'statement.pdf', STATEMENT);
+  await expect(page.locator('#found .file-row')).toHaveCount(2);
+  const rows = (await gridRows(page, '#preview')).length;
+  await page.locator('.pass-on summary').click();
+  await page.locator('.pass-menu').getByRole('button', { name: 'Clean', exact: true }).click();
+  await expect(page.locator('.wb-name')).toHaveText('statement – tables');
+  await page.click('button:has-text("Clean & preview")');
+  expect((await gridRows(page)).length).toBe(rows);
+  await page.click('#filesbtn');
+  await page.locator('.files-how summary').click();
+  await expect(page.locator('.files-how')).toContainText('Starts from statement.pdf ›');
+  await expect(page.locator('.files-how')).toContainText('Rows and totals agree.');
+});

@@ -8,6 +8,9 @@ import { headerField } from '../ui/headerpick';
 import { splitControls, type SplitChoice } from '../ui/splitrule';
 import { buildSplit, confirmSize, SPLIT_OUTPUTS, type SplitOutput } from '../ui/deliver';
 import { handOver } from '../ui/checks';
+import { passOn } from '../ui/passon';
+import { resultName } from '../core/trail';
+import type { Run } from '../core/evidence';
 import { el, button, selectField } from '../ui/controls';
 import { openFile, onLeave } from '../core/workspace';
 import { applySplit, describeSplit, splitBySheet, UNMATCHED_KEY, type SplitPart } from '../core/transform';
@@ -122,9 +125,23 @@ function renderConfig(root: HTMLElement): void {
     el('div', { class: 'config-bar' }, [sheetWrap, headWrap, outWrap]),
     el('div', { class: 'options-panel' }, rule.nodes),
     estimate,
-    goBtn,
+    el('div', { class: 'config-bar' }, [
+      goBtn,
+      passOn(() => {
+        const parts = getParts();
+        if (!parts.length || !confirmSize(parts.length, 'sheets')) return null;
+        return { name: resultName(fileName, 'split'), run: recordOf(parts, 'sheets'), sheets: parts.map((p) => ({ ...p.sheet, name: p.key })) };
+      }),
+    ]),
   );
   update();
+}
+
+function recordOf(parts: SplitPart[], into: SplitOutput): Run {
+  const bySheet = choice.kind === 'sheet';
+  const how = bySheet ? 'Split by sheet' : describeSplit(choice as Exclude<SplitChoice, { kind: 'sheet' }>);
+  const unit = into === 'sheets' ? 'sheets in one workbook' : `${into === 'csv' ? 'CSV' : 'Excel'} files`;
+  return { inputs: bySheet ? wb!.sheets : [wb!.sheets[sheetIdx]], results: parts.map((p) => p.sheet), steps: [`${how}, into ${parts.length} ${unit}`] };
 }
 
 async function runSplit(root: HTMLElement, getParts: () => SplitPart[]): Promise<void> {
@@ -136,13 +153,7 @@ async function runSplit(root: HTMLElement, getParts: () => SplitPart[]): Promise
     const out = await buildSplit(parts, output, `${baseName}_split`, bySheet);
     toast(`Split into ${parts.length} ${output === 'sheets' ? 'sheet' : 'file'}(s) → ${out.name}`, 'success', 3500);
     if (output !== 'csv') noticeIfPlain(parts.map((p) => ({ fileName, sheet: p.sheet })));
-    const how = choice.kind === 'sheet' ? 'Split by sheet' : describeSplit(choice as Exclude<SplitChoice, { kind: 'sheet' }>);
-    const unit = output === 'sheets' ? 'sheets in one workbook' : `${output === 'csv' ? 'CSV' : 'Excel'} files`;
-    await handOver(
-      root.querySelector<HTMLElement>('#checks')!,
-      { inputs: bySheet ? wb!.sheets : [wb!.sheets[sheetIdx]], results: parts.map((p) => p.sheet), steps: [`${how}, into ${parts.length} ${unit}`] },
-      out,
-    );
+    await handOver(root.querySelector<HTMLElement>('#checks')!, recordOf(parts, output), out);
   } catch (e) {
     toast(`Split failed: ${msg(e)}`, 'error', 8000);
   }

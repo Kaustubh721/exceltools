@@ -14,3 +14,12 @@ export function uniqueSheetName(name: string, used: Set<string>): string {
   used.add(candidate.toLowerCase());
   return candidate;
 }
+
+/** The name, with a number after it if it is taken: "bills – cleaned (2)". `used` holds
+ *  lower case, and the name given out is added to it. */
+export function claimName(name: string, used: Set<string>): string {
+  let free = name;
+  for (let n = 2; used.has(free.toLowerCase()); n++) free = `${name} (${n})`;
+  used.add(free.toLowerCase());
+  return free;
+}

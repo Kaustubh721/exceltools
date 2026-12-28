@@ -18,7 +18,8 @@ import { tableActions, imageActions } from '../ui/resultactions';
 import { keepNames, tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { headerField } from '../ui/headerpick';
 import { serializeWorkbook } from '../core/parser';
-import { openFile } from '../core/workspace';
+import { isWaiting, openFile } from '../core/workspace';
+import type { PassOn } from '../ui/passon';
 import { pickColumns, typesOf } from '../core/source';
 import { buildBase, setupOf, tableSteps, tableTallies, type BaseTable, type BaseOptions, type TableSetup } from '../core/prepare';
 import { claim, nameTables, pyName, sourceLabel, type NameSource } from '../core/tablename';
@@ -153,7 +154,7 @@ export function mountPython(host: HTMLElement): void {
 
   // Collapsed once tables are loaded, so returning lands you back on your work
   // rather than on the drop area you finished with ten minutes ago.
-  renderDropzone(!state.registered.length);
+  renderDropzone(!state.registered.length || isWaiting('python'));
   renderSetup();
   renderToolbar();
   renderAllCells();
@@ -1039,7 +1040,7 @@ function refreshOutput(cell: UICell): void {
       }
       const total = o.totalRows ?? o.rows.length;
       const meta = `${total.toLocaleString()} row${total === 1 ? '' : 's'} × ${o.headers.length} column${o.headers.length === 1 ? '' : 's'}`;
-      blocks.push(outBlock('table', 'Table', meta, body, cut ? undefined : tableActions(sheet, resultFileName(cell, i))));
+      blocks.push(outBlock('table', 'Table', meta, body, cut ? undefined : tableActions(sheet, resultFileName(cell, i), () => passResult(cell, i, sheet))));
       if (!cut && o.rows.length) body.append(resultChecks(cell, i, o));
     } else if (o.type === 'image') {
       const img = el('img', { class: 'nb-img', alt: 'Chart produced by this cell' }) as HTMLImageElement;
@@ -1073,6 +1074,33 @@ function refreshOutput(cell: UICell): void {
 }
 
 /** A filename that says which step produced it: notebook-step-3-result.xlsx */
+/** A result for another tool, with the code that led to it. */
+function passResult(cell: UICell, index: number, sheet: SheetData): PassOn | null {
+  if (cell.stale) {
+    toast(`${cell.stale === 'code' ? 'The code' : 'Your data'} has changed since this ran. Run it again first.`, 'warning', 5000);
+    return null;
+  }
+  const bases = basesFor(cell);
+  const code = state.cells.slice(0, state.cells.indexOf(cell) + 1).filter((c) => c.kind === 'code' && c.execCount !== undefined && c.source.trim());
+  const step = cell.execCount ?? state.cells.indexOf(cell) + 1;
+  return {
+    name: `${state.title.trim().replace(/\./g, '-') || 'Python'} – step ${step}${index ? `, table ${index + 1}` : ''}`,
+    run: {
+      inputs: [sheet],
+      results: [sheet],
+      totals: true,
+      sources: bases.map((b) => b.raw),
+      tallies: tableTallies(bases),
+      findings: [{ label: 'Result', items: checkResult(sheet, bases, controlsOf(cell, index)) }],
+      steps: [
+        ...tableSteps(bases),
+        ...(code.some((c) => c.stale) ? ['A cell above was changed after it ran, so its code below may not be what made this result'] : []),
+        ...code.map((c) => `Step ${c.execCount}: ${c.source.trim()}`),
+      ],
+    },
+  };
+}
+
 function resultFileName(cell: UICell, index: number): string {
   const step = cell.execCount ?? state.cells.indexOf(cell) + 1;
   return `notebook-step-${step}${index ? `-${index + 1}` : ''}-result`;

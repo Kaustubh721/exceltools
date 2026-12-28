@@ -582,12 +582,14 @@ export function cleanSheet(sheet: SheetData, opts: CleanOptions): CleanResult {
 
   let origin = sheet.origin;
   if (origin) {
-    const { firstCol, rowNums } = origin;
+    const { firstCol, rowNums, cols, edits: earlier } = origin;
     const edits = rows.map((r, n) => {
       const before = sheet.rows[kept[n]];
-      let changed: Map<number, CellValue> | undefined;
+      // On top of what an earlier round of cleaning changed in this row.
+      const was = earlier?.[kept[n]];
+      let changed = was && new Map(was);
       r.forEach((v, c) => {
-        if (v !== before[c]) (changed ??= new Map()).set(c + firstCol, v);
+        if (v !== before[c]) (changed ??= new Map()).set(cols ? cols[c] : c + firstCol, v);
       });
       return changed;
     });
@@ -606,7 +608,7 @@ export function cleanSheet(sheet: SheetData, opts: CleanOptions): CleanResult {
     if (colsRemoved > 0) {
       headers = keepCol.map((i) => headers[i]);
       rows = rows.map((r) => keepCol.map((i) => r[i] ?? null));
-      if (origin) origin = { ...origin, cols: keepCol.map((i) => i + origin!.firstCol) };
+      if (origin) origin = { ...origin, cols: keepCol.map((i) => origin!.cols?.[i] ?? i + origin!.firstCol) };
     }
   }
 

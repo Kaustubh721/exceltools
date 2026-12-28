@@ -7,6 +7,9 @@
 import { parseFile } from './parser';
 import { sha256 } from './fileio';
 import { headerIndex, sameSheet, withHeader } from './header';
+import { claimName } from './sheetname';
+import { extendTrail, type Trail } from './trail';
+import type { Run } from './evidence';
 import type { SheetData, SourceFile, Workbook } from './types';
 
 export interface OpenFile {
@@ -18,6 +21,9 @@ export interface OpenFile {
   rows: number;
   /** The rows are in memory, so the file on disk is not needed to use it again. */
   book?: Workbook;
+  /** A tool's result rather than a file: how it was made. There is nothing on disk to
+   *  read it from again, so its rows are always kept. */
+  trail?: Trail;
 }
 
 interface Entry extends OpenFile {
@@ -26,6 +32,7 @@ interface Entry extends OpenFile {
   /** The header row chosen for each sheet, for when the file is read again. */
   heads: number[];
   used: number; // for finding the one left longest
+  made?: string; // the result's name and trail, to know the same work done again
 }
 
 /** About 200 MB of rows. */
@@ -68,7 +75,7 @@ function touch(e: Entry): void {
   let total = entries.reduce((n, x) => n + (x.book ? x.cells : 0), 0);
   for (const x of [...entries].sort((a, b) => a.used - b.used)) {
     if (total <= keep || x === e) break;
-    if (!x.book) continue;
+    if (!x.book || x.trail) continue;
     x.book = undefined;
     total -= x.cells;
   }
@@ -130,6 +137,69 @@ export async function openFile(file: File): Promise<Workbook> {
   return lend(book);
 }
 
+// ---- Results ----------------------------------------------------------------
+
+/**
+ * Keep a tool's result so that any tool can open it. The `File` returned stands in for
+ * it: empty, never read, and known to openFile(). The same work done again takes the
+ * place of its first result, so that it is not there twice.
+ */
+export function keepResult(tool: string, name: string, run: Run, sheets = run.results): OpenFile {
+  const trail = extendTrail(tool, name, run);
+  const made = JSON.stringify([name, trail]);
+  const before = entries.find((e) => e.made === made);
+  const others = new Set(entries.filter((e) => e !== before).map((e) => e.name.toLowerCase()));
+  const own = before?.name ?? claimName(name, others);
+  trail.stages[trail.stages.length - 1].name = own;
+  const source: SourceFile = { fileName: own, fileSize: 0 };
+  const used = new Set<string>();
+  const book: Workbook = {
+    fileName: own,
+    fileSize: 0,
+    tables: [],
+    // The header is settled, so what stood above it in the file no longer counts.
+    sheets: sheets.map((s) => ({ ...s, name: claimName(s.name, used), totalRows: s.rows.length, titleRows: undefined, types: undefined, source, trail })),
+  };
+  const e: Entry = {
+    id: before?.id ?? ++clock,
+    file: before?.file ?? new File([], own),
+    name: own,
+    size: 0,
+    sheets: book.sheets.length,
+    rows: book.sheets.reduce((n, s) => n + s.totalRows, 0),
+    cells: cellsOf(book),
+    book,
+    trail,
+    heads: book.sheets.map(headerIndex),
+    used: 0,
+    made,
+  };
+  entries = before ? entries.map((x) => (x === before ? e : x)) : [...entries, e];
+  handles.set(e.file, e);
+  touch(e);
+  changed();
+  return e;
+}
+
+/** True once the results alone are past the limit, since they are never let go. */
+export const resultsAreLarge = (): boolean => entries.reduce((n, e) => n + (e.trail ? e.cells : 0), 0) > keep;
+
+let next: { file: File; tool: string } | null = null;
+
+/** Have `tool` open this as soon as it is on screen. */
+export function openNext(file: File, tool: string): void {
+  next = { file, tool };
+}
+
+export const isWaiting = (tool: string): boolean => next?.tool === tool;
+
+/** What was sent to this tool, once. */
+export function takeNext(tool: string): File | null {
+  const file = next?.tool === tool ? next.file : null;
+  next = null;
+  return file;
+}
+
 /** A header row chosen in one tool holds for the file in every tool. */
 export function rememberHeader(was: SheetData, now: SheetData): void {
   for (const e of entries) {
@@ -182,5 +252,6 @@ export function leaveTool(): void {
 export function resetWorkspace(cells = KEEP_CELLS): void {
   entries = [];
   handles = new WeakMap();
+  next = null;
   keep = cells;
 }
