@@ -66,8 +66,8 @@ If the file is changed on the computer afterwards, the app says so when it is ne
 ### Pass a result to the next tool
 
 **Use in another tool** sits beside the download button in every tool but Convert, which
-only changes the format. It opens the result in the tool you choose, with no file saved in between. **Files** keeps each result,
-and *How it was made* lists every step back to the file it started from: what was done,
+only changes the format. It opens the result in the tool you choose, with no file saved in
+between. **Files** keeps each result, and *How it was made* lists every step back to the file it started from: what was done,
 rows in and out, and whether they agreed. The Checks panel shows the same after a
 download. Results go when the tab is closed, so download the ones you need. Merge and
 Recipes warn when two of their sheets rest on the same sheet of the same file, since rows

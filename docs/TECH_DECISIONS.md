@@ -94,9 +94,10 @@ chunk-fetch-looking mount failures (`src/app/shell.ts`).
 
 A Python (pandas) analysis tool was added on **Pyodide** (Python 3.14 in wasm),
 lazy-loaded like DuckDB and self-hosted under `/pyodide/`
-(`scripts/pyodide-assets.mjs` stages core from node_modules and best-effort
-downloads the pandas wheel set — CI always has them; an offline dev box falls
-back to pure Python and the tool degrades gracefully). Spike-verified: Pyodide's
+(`scripts/pyodide-assets.mjs` stages core from node_modules and
+downloads the pandas wheel set. An offline dev box falls back to pure Python.
+CI retries, then stops the build: the CDN once refused a build machine, and a
+deploy that day would have taken pandas off the live site with only a warning). Spike-verified: Pyodide's
 Emscripten glue **requires `eval`**, so `script-src` now includes
 `'unsafe-eval'` — an explicit, user-approved tradeoff documented in
 `docs/SECURITY.md`; `connect-src 'self'` (the exfiltration block) is unchanged
@@ -114,9 +115,9 @@ matplotlib figure→PNG (`Agg` backend + `savefig`→base64 — no interactive
 backend, which suits a static, offline app), else `repr`. Markdown cells use a
 dependency-free regex renderer (input HTML-escaped first). Notebooks save/load
 as **nbformat 4** (`src/core/notebook.ts`) so files round-trip with real
-Jupyter. matplotlib and its wheel set ride the same best-effort CI staging as
-pandas (`scripts/pyodide-assets.mjs`); each capability degrades independently
-when wheels are absent.
+Jupyter. matplotlib and its wheel set ride the same staging as pandas
+(`scripts/pyodide-assets.mjs`); on a dev box each capability degrades
+independently when wheels are absent.
 
 ## Decision 12 — build the notebook, don't embed JupyterLite
 

@@ -1,9 +1,11 @@
 // A result goes from one tool to the next, and says how it was made.
+import { existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import * as XLSX from 'xlsx';
 import { dropXlsx, gridRows, xlsxBase64 } from './helpers';
 
+const pandas = existsSync('public/pyodide') && readdirSync('public/pyodide').some((f) => f.startsWith('pandas-'));
 test.setTimeout(120_000);
 
 const BILLS = xlsxBase64([['Party', 'Amount'], [' Acme ', 10], ['Acme', 10], ['Beta', 20], ['Gamma', 5]]);
@@ -114,14 +116,16 @@ test('a Python result goes on with its code, unless it is out of date', async ({
   await add(page, 'python');
   await page.click('button.btn:has-text("Register")');
   await page.waitForSelector('.schema-block', { timeout: 100_000 });
-  await page.locator('.nb-cell textarea').first().fill('df_Bills[df_Bills["Amount"] > 5]');
+  // Plain Python where pandas is not staged, so the test runs in every build.
+  const code = pandas ? 'df_Bills[df_Bills["Amount"] > 5]' : '[r for r in tables["Bills"] if r["Amount"] > 5]';
+  await page.locator('.nb-cell textarea').first().fill(code);
   await page.keyboard.press('Shift+Enter');
   await page.waitForSelector('.out-table', { timeout: 100_000 });
   await send(page, 'Clean');
   await expect(page.locator('.wb-name')).toHaveText('Python – step 1');
   await page.click('#filesbtn');
   await page.locator('.files-how summary').click();
-  await expect(page.locator('.trail')).toContainText('Step 1: df_Bills[df_Bills["Amount"] > 5]');
+  await expect(page.locator('.trail')).toContainText(`Step 1: ${code}`);
 
   await page.goto('/#/tool/python');
   await expect(page.locator('#filespop')).toBeHidden();
