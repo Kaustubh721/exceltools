@@ -13,7 +13,7 @@ import { passOn } from '../ui/passon';
 import { overlapNote } from '../ui/overlap';
 import { savedList } from '../ui/saved';
 import { el, button, selectField, checkboxList, radioGroup } from '../ui/controls';
-import { isSameFile, openFile, onLeave } from '../core/workspace';
+import { isFrom, isSameFile, openFile, onLeave } from '../core/workspace';
 import { columnLabels, type SplitRule } from '../core/transform';
 import {
   columnChange,
@@ -71,6 +71,7 @@ export function mountRecipe(root: HTMLElement): void {
       onError: (m) => toast(m, 'error'),
       onWarning: (m) => toast(m, 'warning', 7000),
       onFiles: (files) => addFiles(root, files),
+      isUsed: (f) => inputs.some((i) => isFrom(i.sheet.source, f)),
     }),
   );
   render(root);

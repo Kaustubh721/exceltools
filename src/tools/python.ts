@@ -18,7 +18,7 @@ import { tableActions, imageActions } from '../ui/resultactions';
 import { keepNames, tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { headerField } from '../ui/headerpick';
 import { serializeWorkbook } from '../core/parser';
-import { isWaiting, openFile } from '../core/workspace';
+import { isFrom, isWaiting, openFile, type OpenFile } from '../core/workspace';
 import type { PassOn } from '../ui/passon';
 import { pickColumns, typesOf } from '../core/source';
 import { buildBase, setupOf, tableSteps, tableTallies, type BaseTable, type BaseOptions, type TableSetup } from '../core/prepare';
@@ -162,7 +162,7 @@ export function mountPython(host: HTMLElement): void {
   updateEmptyState();
   // Only offer the draft to a blank notebook — offering it over live work would
   // invite replacing what is on screen with something older.
-  if (!resuming) offerRestore();
+  if (!state.registered.length && !state.title.trim() && state.cells.every((c) => !c.source.trim())) offerRestore();
 }
 
 // ---- staging (same flow as Query) ------------------------------------------
@@ -182,6 +182,8 @@ function renderDropzone(expanded: boolean): void {
         onError: (m) => toast(m, 'error'),
         onWarning: (m) => toast(m, 'warning', 7000),
         onFiles: (files) => addFiles(files),
+        isUsed: isStaged,
+        isEmpty: () => !state.registered.length && !hasStaged(),
       }),
     );
     return;
@@ -196,6 +198,11 @@ function renderDropzone(expanded: boolean): void {
     }),
   );
 }
+
+const hasStaged = (): boolean => state.pendingTables.length > 0 || state.pendingSheets.length > 0;
+/** Waiting to be registered, so not to be offered again. */
+const isStaged = (f: OpenFile): boolean =>
+  state.pendingSheets.some((p) => isFrom(p.sheet.source, f)) || state.pendingTables.some((t) => isFrom(t.source, f));
 
 /** Open the system file picker and stage whatever comes back. */
 async function chooseFiles(): Promise<void> {
@@ -1528,8 +1535,10 @@ function offerRestore(): void {
           renderToolbar();
           loadCells(draft.cells);
           host.innerHTML = '';
+          // A file that is here already takes the names the notebook knows.
+          renderSetup();
           toast(
-            draft.tables.length
+            draft.tables.length && !hasStaged()
               ? `Restored. Add the file(s) again — the names ${draft.tables.join(', ')} are filled in for you — then use Run all.`
               : 'Restored.',
             'success',

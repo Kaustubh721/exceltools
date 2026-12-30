@@ -1,7 +1,7 @@
 // Compare: diff two spreadsheets on one or more key columns. Shows rows only in A,
 // only in B, changed (same key, different values, with the changed fields), and
 // unchanged. The full diff can be downloaded as a report.
-import { createDropzone } from '../ui/dropzone';
+import { createDropzone, firstSteps } from '../ui/dropzone';
 import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
 import { el, button, selectField } from '../ui/controls';
@@ -41,6 +41,7 @@ export function mountCompare(root: HTMLElement): void {
 
   mountSlot(root, 'A');
   mountSlot(root, 'B');
+  renderConfig(root);
 }
 
 function mountSlot(root: HTMLElement, side: 'A' | 'B'): void {
@@ -48,6 +49,7 @@ function mountSlot(root: HTMLElement, side: 'A' | 'B'): void {
   host.innerHTML = '';
   host.append(
     createDropzone({
+      steps: false,
       onError: (m) => toast(m, 'error'),
       onWarning: (m) => toast(m, 'warning', 7000),
       onFiles: async (files) => {
@@ -82,7 +84,7 @@ function renderConfig(root: HTMLElement): void {
   const host = root.querySelector<HTMLElement>('#config')!;
   host.innerHTML = '';
   root.querySelector<HTMLElement>('#result')!.innerHTML = '';
-  if (!A || !B) return;
+  if (!A || !B) return void host.append(firstSteps('compare'));
   const sides = { A, B };
   const sheetOf = (s: 'A' | 'B'): SheetData => sides[s].wb.sheets[sides[s].idx];
 

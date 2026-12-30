@@ -13,7 +13,7 @@ import { handOver } from '../ui/checks';
 import { passOn } from '../ui/passon';
 import { overlapNote } from '../ui/overlap';
 import type { Run } from '../core/evidence';
-import { isSameFile, openFile, onLeave } from '../core/workspace';
+import { fileReleased, isFrom, isSameFile, openFile, onLeave } from '../core/workspace';
 import { mergeStack, type NamedSheet } from '../core/transform';
 import type { ExportFormat, SheetData } from '../core/types';
 
@@ -49,6 +49,7 @@ export function mountMerge(root: HTMLElement): void {
       onError: (m) => toast(m, 'error'),
       onWarning: (m) => toast(m, 'warning', 7000),
       onFiles: (files) => addFiles(root, files),
+      isUsed: (f) => loaded.filter((ns) => isFrom(ns.sheet.source, f)).length >= f.sheets,
     }),
   );
   renderFiles(root);
@@ -82,6 +83,7 @@ function renderFiles(root: HTMLElement): void {
   loaded.forEach((ns, i) => {
     const remove = button('✕', () => {
       loaded.splice(i, 1);
+      fileReleased();
       renderFiles(root);
       renderPreview(root);
     }, 'btn-x');

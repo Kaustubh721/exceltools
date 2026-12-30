@@ -2,7 +2,8 @@
 // reports results back through callbacks; it does not parse anything itself.
 import { pickFiles } from '../core/fileio';
 import { validateFile, SUPPORTED_EXTENSIONS } from '../core/validation';
-import { isUnchanged, onFilesChange, onLeave, openFiles, takeNext, type OpenFile } from '../core/workspace';
+import { isEntry, isUnchanged, onFilesChange, onLeave, openFiles, takeNext, type OpenFile } from '../core/workspace';
+import { findTool } from '../app/registry';
 import { parseHash } from '../app/router';
 import { button, el as make } from './controls';
 import { describeFile } from './filesmenu';
@@ -14,7 +15,13 @@ export interface DropzoneOptions {
   /** Extensions this tool can read. Defaults to the spreadsheet set; the PDF
    *  tool passes its own so a .pdf is accepted there and nowhere else. */
   extensions?: readonly string[];
-  onFiles: (files: File[]) => void;
+  onFiles: (files: File[]) => void | Promise<void>;
+  /** Whether the tool has this file open. Left out where it has one file at a time. */
+  isUsed?: (f: OpenFile) => boolean;
+  /** Whether the tool has nothing in it, for tools that keep their work when left. */
+  isEmpty?: () => boolean;
+  /** False where the tool places its first steps itself. */
+  steps?: false;
   onError: (message: string) => void;
   onWarning?: (message: string) => void;
 }
@@ -44,6 +51,9 @@ export function createDropzone(opts: DropzoneOptions): HTMLElement {
     </span>
     <span class="dropzone-privacy">Files stay on this device. Nothing is uploaded to cloud.</span>`;
 
+  const host = make('div', { class: 'dz-loaded' });
+  let last: File | null = null;
+
   const handle = (files: File[]) => {
     if (!files.length) return;
     const accepted: File[] = [];
@@ -56,7 +66,7 @@ export function createDropzone(opts: DropzoneOptions): HTMLElement {
       if (v.warning) opts.onWarning?.(v.warning);
       accepted.push(f);
     }
-    if (accepted.length) opts.onFiles(opts.multiple ? accepted : accepted.slice(0, 1));
+    if (accepted.length) void give(opts.multiple ? accepted : accepted.slice(0, 1));
   };
 
   el.addEventListener('click', async () => handle(await pickFiles(accept, opts.multiple)));
@@ -78,24 +88,52 @@ export function createDropzone(opts: DropzoneOptions): HTMLElement {
     if (e.dataTransfer?.files) handle(Array.from(e.dataTransfer.files));
   });
 
-  const wrap = document.createElement('div');
-  wrap.className = 'dropzone-wrap';
-  wrap.append(el);
+  const wrap = make('div', { class: 'dropzone-wrap' }, [el]);
+  const route = parseHash(location.hash);
+  const id = route.name === 'tool' ? route.id : '';
+  const steps = firstSteps(id);
+  steps.hidden = opts.steps === false || !empty();
   // PDFs are read by one tool only, so there is nothing to share there.
   if (exts === SUPPORTED_EXTENSIONS) {
-    wrap.append(loadedFiles(opts));
-    const route = parseHash(location.hash);
-    const sent = takeNext(route.name === 'tool' ? route.id : '');
+    wrap.append(host);
+    renderLoaded();
+    const stop = onFilesChange(() => (host.isConnected ? renderLoaded() : stop()));
+    // Listening on would keep the whole screen, and the rows on it, in memory.
+    onLeave(stop);
+    const sent = takeNext(id);
     // Once the tool has finished putting itself on the screen.
-    if (sent) queueMicrotask(() => opts.onFiles([sent]));
+    queueMicrotask(() => {
+      if (!wrap.isConnected) return;
+      const arriving = !visited;
+      if (arriving) {
+        visited = true;
+        onLeave(() => (visited = false));
+      }
+      const files = openFiles();
+      if (sent) void give([sent]);
+      // With one file there is nothing to choose. Only on arrival: "Open another" and
+      // "Discard" also come here, and must not be answered with the same file.
+      else if (arriving && empty() && files.length === 1) void use(files);
+    });
   }
+  wrap.append(steps);
   return wrap;
-}
 
-/** The files already added in this session, each one click away. */
-function loadedFiles(opts: DropzoneOptions): HTMLElement {
-  const host = make('div', { class: 'dz-loaded' });
-  const use = async (files: OpenFile[]): Promise<void> => {
+  function empty(): boolean {
+    return opts.isEmpty?.() ?? true;
+  }
+
+  async function give(files: File[]): Promise<void> {
+    last = files[0];
+    steps.hidden = true;
+    const done = opts.onFiles(files);
+    renderLoaded(); // reading can take a while, so not offered again meanwhile
+    await done;
+    if (host.isConnected) renderLoaded();
+  }
+
+  /** Files from the list, less any that can no longer be read. */
+  async function use(files: OpenFile[]): Promise<void> {
     const usable: File[] = [];
     for (const f of files) {
       if (await isUnchanged(f.file)) {
@@ -110,17 +148,22 @@ function loadedFiles(opts: DropzoneOptions): HTMLElement {
         toast(`${what} Add it again to use it.`, 'error', 12000);
       }
     }
-    if (usable.length) opts.onFiles(usable);
-  };
-  const render = (): void => {
-    const files = openFiles();
+    if (usable.length && host.isConnected) await give(usable);
+  }
+
+  /** The files added in this session that this tool does not have open, each one click away. */
+  function renderLoaded(): void {
+    const inUse = opts.isUsed ?? ((f: OpenFile) => isEntry(last, f));
+    const files = openFiles().filter((f) => !inUse(f));
+    const some = files.length < openFiles().length || !empty();
     host.hidden = !files.length;
     host.replaceChildren(
-      make('span', { class: 'dz-loaded-label' }, ['Already added:']),
+      make('span', { class: 'dz-loaded-label' }, [some ? 'Open another:' : files.length > 1 ? 'Choose a file to use here:' : 'Use this file here:']),
       ...files.map((f) => {
-        const b = make('button', { class: f.trail ? 'dz-file is-result' : 'dz-file', type: 'button', title: `Use ${f.name}` }, [
+        const b = make('button', { class: f.trail ? 'dz-file is-result' : 'dz-file', type: 'button', title: `Open ${f.name}` }, [
           make('span', { class: 'dz-file-name' }, [f.name]),
           make('span', { class: 'dz-file-meta' }, [`${f.trail ? 'Result · ' : ''}${describeFile(f)}`]),
+          make('span', { class: 'dz-file-go' }, ['Open']),
         ]);
         b.addEventListener('click', () => void use([f]));
         return b;
@@ -130,13 +173,16 @@ function loadedFiles(opts: DropzoneOptions): HTMLElement {
         ? [
             { what: 'files', list: files.filter((f) => !f.trail) },
             { what: 'results', list: files.filter((f) => f.trail) },
-          ].flatMap(({ what, list }) => (list.length > 1 ? [button(`Use all ${list.length} ${what}`, () => void use(list), 'btn-ghost')] : []))
+          ].flatMap(({ what, list }) => (list.length > 1 ? [button(`Open all ${list.length} ${what}`, () => void use(list), 'btn-ghost')] : []))
         : []),
     );
-  };
-  render();
-  const stop = onFilesChange(() => (host.isConnected ? render() : stop()));
-  // Listening on would keep the whole screen, and the rows on it, in memory.
-  onLeave(stop);
-  return host;
+  }
+}
+
+/** The tool on the screen has shown its drop area since the user came to it. */
+let visited = false;
+
+/** What to do in a tool, for as long as there is no file in it. */
+export function firstSteps(id: string): HTMLElement {
+  return make('ol', { class: 'first-steps', 'aria-label': 'What to do here' }, (findTool(id)?.steps ?? []).map((s) => make('li', {}, [s])));
 }

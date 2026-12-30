@@ -49,7 +49,9 @@ export function mountPivot(root: HTMLElement): void {
         const cfg = root.querySelector<HTMLElement>('#config')!;
         cfg.innerHTML = `<div class="loading">Loading the engine and reading "${escapeHtml(file.name)}"…</div>`;
         try {
-          sheets = (await openFile(file)).sheets;
+          const read = await openFile(file);
+          if (!root.isConnected) return; // left while it was being read
+          sheets = read.sheets;
           await useSheet(root, 0);
         } catch (e) {
           cfg.innerHTML = '';
@@ -63,7 +65,10 @@ export function mountPivot(root: HTMLElement): void {
 /** Load a sheet into the engine and offer its columns. */
 async function useSheet(root: HTMLElement, i: number): Promise<void> {
   const duck = await import('../core/duckdb');
-  headers = await duck.registerSheet(duck.PIVOT_TABLE, sheets[i]);
+  if (!root.isConnected) return;
+  const cols = await duck.registerSheet(duck.PIVOT_TABLE, sheets[i]);
+  if (!root.isConnected) return;
+  headers = cols;
   sheetIdx = i;
   renderConfig(root);
 }

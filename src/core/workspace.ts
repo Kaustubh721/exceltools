@@ -233,6 +233,20 @@ export function removeAllFiles(): void {
 export const isSameFile = (a?: SourceFile, b?: SourceFile): boolean =>
   !!a && !!b && (a === b || (a.sha256 !== undefined && a.sha256 === b.sha256 && a.fileName === b.fileName));
 
+/** Whether a sheet that a tool holds was read from this entry of the list. */
+export function isFrom(source: SourceFile | undefined, f: OpenFile): boolean {
+  if (!source) return false;
+  const { sha256: digest } = f as Entry;
+  if (digest) return source.sha256 === digest && source.fileName === f.name;
+  return !!f.book?.sheets.some((s) => isSameFile(s.source, source));
+}
+
+/** Whether this `File` was read into this entry of the list. */
+export const isEntry = (file: File | null, f: OpenFile): boolean => !!file && handles.get(file) === f;
+
+/** For a tool that lets go of one of its files, so that the lists offer it again. */
+export const fileReleased = (): void => changed();
+
 // ---- Leaving a tool ---------------------------------------------------------
 
 let leaving: (() => void)[] = [];

@@ -482,6 +482,22 @@ copies cells from the original file, so it has to be told of every change since:
 **Not kept:** the formatting of a merged table that is merged again. Its cells lie in
 several files, and following them twice was not worth the code. The app says so.
 
+## Decision 29 — One file opens by itself
+
+The first user to bring a file from another tool stopped at the list of Decision 27. The
+label said "Already added", which reads as done, and the file did not look like a button.
+The tests had missed it, because a test knows where to click.
+
+**With one file there is nothing to choose, so it opens** (`ui/dropzone.ts`). This happens
+only on arriving at a tool that is empty. "Open another" and "Discard these files" lead to
+the same drop area, and must not be answered with the file the user has just put aside.
+Compare fills File A only.
+
+**With several, each has an Open button.** A file the tool has open is not offered again.
+Until there is a file, the tool shows three short steps (`steps` in `app/registry.ts`).
+
+A file can now reach Query unasked, so Query has *Discard these files*, as Python had.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,
