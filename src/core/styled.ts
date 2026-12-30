@@ -14,6 +14,7 @@
 // a DOM of a large sheet would not fit in memory anyway.
 import { unzipSync, zipSync, strToU8 } from 'fflate';
 import { uniqueSheetName } from './sheetname';
+import { errorCode, isError } from './errors';
 import { isoToSerial, DATE_FMT_ID, DATETIME_FMT_ID } from './dates';
 import type { SheetPlan, StackBlock } from './styleplan';
 import type { CellValue } from './types';
@@ -666,6 +667,7 @@ function valueCell(ref: string, s: number, v: CellValue | undefined, strings: St
   if (v === null || v === undefined || v === '') return s ? `<c r="${ref}"${style}/>` : '';
   if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"${style}><v>${v}</v></c>`;
   if (typeof v === 'boolean') return `<c r="${ref}"${style} t="b"><v>${v ? 1 : 0}</v></c>`;
+  if (isError(v) && errorCode(String(v)) !== undefined) return `<c r="${ref}"${style} t="e"><v>${v}</v></c>`;
   return `<c r="${ref}"${style} t="s"><v>${strings.add(`<t xml:space="preserve">${escXml(String(v))}</t>`)}</v></c>`;
 }
 
@@ -922,7 +924,7 @@ function buildStack(
   styles: Styles,
   strings: Strings,
 ): SheetOut {
-  const add = plan.lead ? 1 : 0;
+  const add = plan.lead.length;
   const width = plan.headers.length + add;
   const resolved = plan.blocks.map((b) => {
     if (!b.from) return null;
@@ -942,11 +944,11 @@ function buildStack(
   });
   const headerNames: string[] = [];
   let header = '';
-  if (plan.lead) {
-    // Dress the Source column like its neighbour so it does not look bolted on.
+  if (add) {
+    // Dress the Source columns like their neighbour so they do not look bolted on.
     const near = headerCells[first].get(plan.blocks[first].cols.find((c) => c !== -1) ?? -1);
-    header += valueCell('A1', near ? lead.style.xf(near.s) : 0, 'Source', strings);
-    headerNames.push('Source');
+    plan.lead.forEach((h, k) => (header += valueCell(`${numToCol(k)}1`, near ? lead.style.xf(near.s) : 0, h, strings)));
+    headerNames.push(...plan.lead);
   }
   plan.headers.forEach((h, j) => {
     const ref = `${numToCol(j + add)}1`;
@@ -970,14 +972,21 @@ function buildStack(
   });
   const rows = [`${rowOpen(lead.sheet.rows.get(lead.from.headerRow), 1, lead.style, true)}${header}</row>`];
 
+  /** Where row n of a block came from. The number has a style of its own: in that of a
+   *  date column, row 5 would read as 5 January 1900. */
+  const leadCells = (block: StackBlock, n: number, s: number): string[] => [
+    ...block.lead.map((v, k) => valueCell(`${numToCol(k)}${next}`, s, v, strings)),
+    ...(block.fileRows ? [valueCell(`${numToCol(block.lead.length)}${next}`, 0, block.fileRows[n], strings)] : []),
+  ];
+
   let next = 2;
   let cf = '';
   const merges: string[] = [];
   plan.blocks.forEach((block: StackBlock, i) => {
     const r = resolved[i];
     if (!r) {
-      for (const values of block.rows ?? []) {
-        let out = `<row r="${next}">${plan.lead ? valueCell(`A${next}`, 0, block.label, strings) : ''}`;
+      for (const [n, values] of (block.rows ?? []).entries()) {
+        let out = `<row r="${next}">${leadCells(block, n, 0).join('')}`;
         block.cols.forEach((c, j) => {
           if (c !== -1) out += plainCell(`${numToCol(j + add)}${next}`, values[c], strings, styles);
         });
@@ -1008,7 +1017,7 @@ function buildStack(
           cells.push([c, edit?.has(cell.col) ? valueCell(ref, r.style.xf(cell.s), edit.get(cell.col), strings) : copyCell(r.src, cell, ref, r.style, strings)]);
         }
       }
-      if (plan.lead) cells.push([0, valueCell(`A${next}`, near, block.label, strings)]);
+      leadCells(block, n, near).forEach((xml, k) => cells.push([k, xml]));
       cells.sort((a, b) => a[0] - b[0]); // files may order their columns differently
       rows.push(`${rowOpen(row, next, r.style, unhide)}${cells.map((c) => c[1]).join('')}</row>`);
       next++;
@@ -1017,7 +1026,7 @@ function buildStack(
     merges.push(...mapMerges(r.sheet, rowMap, cols));
   });
 
-  let colsXml = plan.lead ? '<col min="1" max="1" width="24" customWidth="1"/>' : '';
+  let colsXml = plan.lead.map((_, k) => `<col min="${k + 1}" max="${k + 1}" width="${[24, 18, 13][k]}" customWidth="1"/>`).join('');
   plan.headers.forEach((_, j) => {
     const r = resolved[ownerOf[j]];
     const c = r ? plan.blocks[ownerOf[j]].cols[j] : -1;

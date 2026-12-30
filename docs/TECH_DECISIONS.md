@@ -498,6 +498,32 @@ Until there is a file, the tool shows three short steps (`steps` in `app/registr
 
 A file can now reach Query unasked, so Query has *Discard these files*, as Python had.
 
+## Decision 30 — An error is a value that says so
+
+The spreadsheet library gives no value for an error cell, so the app read `#N/A` as a
+blank. Totals left it out and the checks said "All agree", which was true of the blank.
+
+**The error is now kept as its own text** (`core/errors.ts`), changed in the one place
+that reads files. Every tool then carries it without knowing about it, as it carries any
+text. Three places do know: a file is written with a real error cell, a column of figures
+with an error in it is still a column of figures, and cleaning leaves it alone.
+
+**The warning is made in `buildEvidence`, not by each tool**, so that a tool added later
+cannot forget it.
+
+**Total rows stay in by default.** The search for them is the one the health check had
+(`extraRows` in `core/health.ts`). It goes by words and by sums, so it can be wrong, and a
+row left out by mistake is worse than one kept with a warning. Rows left out are counted
+and totalled in the checks like any others.
+
+**Pivot now loads the engine on Build, not on opening a file.** The value column is read as
+figures beside the original column, so that grouping by it still shows what the file has.
+Its download has a Checks panel, with the sum of the groups against that of the column.
+
+**Merge names its three source columns clear of the file's own.** A merged file merged
+again has "Source Row" already, and two under one name could not be told apart. Recipes
+keep the single Source column, because saved recipes may split or match on it.
+
 ## Open risks carried into later phases
 
 1. **Deployment on locked-down PCs** — CSP overrides, `file://` WASM restrictions,

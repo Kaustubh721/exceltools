@@ -11,6 +11,8 @@ import { cleanControls, CLEAN_DEFAULTS } from '../ui/cleanrules';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
 import { passOn } from '../ui/passon';
+import { dataNotes } from '../ui/datanotes';
+import { leaveOut, leftOutStep } from '../core/leftout';
 import { resultName } from '../core/trail';
 import type { Run } from '../core/evidence';
 import { el, button, selectField } from '../ui/controls';
@@ -24,6 +26,7 @@ const PREVIEW_ROWS = 3000;
 let wb: Workbook | null = null;
 let fileName = 'data';
 let sheetIdx = 0;
+let noTotals = false;
 const opts = { ...CLEAN_DEFAULTS };
 
 export function mountClean(root: HTMLElement): void {
@@ -41,6 +44,7 @@ export function mountClean(root: HTMLElement): void {
         try {
           wb = await openFile(file);
           sheetIdx = 0;
+          noTotals = false;
           renderConfig(root);
         } catch (e) {
           toast(`Could not parse "${file.name}": ${msg(e)}`, 'error', 8000);
@@ -51,6 +55,11 @@ export function mountClean(root: HTMLElement): void {
 }
 
 function renderConfig(root: HTMLElement): void {
+  // The result on the screen was made the other way.
+  const setTotals = (leave: boolean): void => {
+    noTotals = leave;
+    root.querySelector<HTMLElement>('#result')!.innerHTML = '';
+  };
   const host = root.querySelector<HTMLElement>('#config')!;
   host.innerHTML = '';
   root.querySelector<HTMLElement>('#result')!.innerHTML = '';
@@ -75,7 +84,8 @@ function renderConfig(root: HTMLElement): void {
   const run = button('Clean & preview', () => {
     // As it is now: the boxes may be changed before the download.
     const { numbersFromText } = opts;
-    renderResult(root, sheets[sheetIdx], cleanSheet(sheets[sheetIdx], opts), describeClean(opts), numbersFromText);
+    const { sheets: [rows], ...left } = leaveOut([sheets[sheetIdx]], noTotals);
+    renderResult(root, sheets[sheetIdx], cleanSheet(rows, opts), { ...left, steps: [...leftOutStep(left.removed), describeClean(opts)] }, numbersFromText);
   });
 
   host.append(
@@ -84,12 +94,13 @@ function renderConfig(root: HTMLElement): void {
       button('Open another', () => mountClean(root), 'btn-ghost'),
     ]),
     el('div', { class: 'config-bar' }, [sheetWrap, headWrap, caseField]),
+    ...dataNotes([{ label: fileName, sheet: sheets[sheetIdx] }], { leave: noTotals, onChange: setTotals }),
     el('div', { class: 'options-panel' }, [toggles]),
     el('div', { class: 'config-bar' }, [run]),
   );
 }
 
-function renderResult(root: HTMLElement, input: SheetData, result: CleanResult, step: string, readText: boolean): void {
+function renderResult(root: HTMLElement, input: SheetData, result: CleanResult, done: Pick<Run, 'removed' | 'findings' | 'steps'>, readText: boolean): void {
   const host = root.querySelector<HTMLElement>('#result')!;
   host.innerHTML = '';
 
@@ -126,9 +137,9 @@ function renderResult(root: HTMLElement, input: SheetData, result: CleanResult, 
   const record: Run = {
     inputs: [input],
     results: [result.sheet],
-    removed: [{ label: 'Removed as blank', count: result.rowsRemoved }],
+    ...done,
+    removed: [...(done.removed ?? []), { label: 'Removed as blank', count: result.rowsRemoved }],
     readText,
-    steps: [step],
   };
   const dlBtn = button('Download cleaned', async () => {
     try {

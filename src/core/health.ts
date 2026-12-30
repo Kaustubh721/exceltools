@@ -77,6 +77,124 @@ export interface HealthOptions {
   from?: string[];
 }
 
+/** Rows that are not data: totals, balances carried over, and the headings again. */
+export interface ExtraRows {
+  hits: Hit[];
+  rows: Set<number>;
+  /** "2 rows hold totals or balances, so adding up …" */
+  text: string;
+  /** Cleaning steps that would take them out. */
+  steps: PrepStep[];
+  /** Filled cells in each row, which the other checks go by. */
+  filled: number[];
+}
+
+const extras = new WeakMap<SheetData, ExtraRows>();
+
+/** Find them. Kept for the sheet, as the screens ask again each time they are drawn. */
+export function extraRows(sheet: SheetData, from?: string[]): ExtraRows {
+  let out = from ? undefined : extras.get(sheet);
+  if (!out) out = findExtra(sheet, from);
+  if (!from) extras.set(sheet, out);
+  return out;
+}
+
+function findExtra({ headers, rows, ...sheet }: SheetData, from?: string[]): ExtraRows {
+  const columns = headers.map((_, i) => i);
+  const kinds = columns.map((i) => inferColumnKind({ headers, rows, ...sheet }, i));
+  const filled = rows.map((r) => r.reduce<number>((n, v) => n + (blank(v) ? 0 : 1), 0));
+  const usual = [...filled].sort((x, y) => x - y)[rows.length >> 1] ?? 0;
+  const extra = new Set<number>();
+  const hits: Hit[] = [];
+  const steps: PrepStep[] = [];
+  const exact = /^(?:(?:grand|sub|net|page|group)?[\s-]*totals?(?:\s+(?:amount|value))?|(?:opening|closing) balance|balance [bc]\/[fd]|(?:brought|carried) forward)\s*:?$/i;
+  let totals = 0;
+  for (const c of columns) {
+    if (kinds[c] !== 'text') continue;
+    const mine: number[] = [];
+    let mention = 0;
+    rows.forEach((r, i) => {
+      const v = r[c];
+      if (typeof v !== 'string' || v.length > 80 || !/total|balance|forward/i.test(v)) return;
+      if (/total/i.test(v)) mention++;
+      // A total row leaves most columns empty. An item called "Total station" does not.
+      const plain = exact.test(v.trim()) && (headers.length <= 3 || filled[i] < headers.length);
+      if ((plain || (/\btotals?\b/i.test(v) && filled[i] <= usual * 0.6)) && !extra.has(i)) mine.push(i);
+    });
+    for (const i of mine) {
+      extra.add(i);
+      hits.push({ row: i, why: `${headers[c]} is "${String(rows[i][c]).trim()}"` });
+    }
+    totals += mine.length;
+    if (!mine.length) continue;
+    const values = new Set(mine.map((i) => same(rows[i][c])));
+    if (mention === mine.length) steps.push({ do: 'rows', keep: false, col: c, test: 'contains', value: 'total' });
+    else for (const value of values) steps.push({ do: 'rows', keep: false, col: c, test: 'is', value });
+  }
+  // SAP and others put the total at the foot with nothing to say so: figures
+  // alone, equal to what stands above them.
+  const figures = columns.filter((c) => kinds[c] === 'number' && isMeasure(headers[c], rows.map((r) => r[c])));
+  const above = figures.map(() => ({ all: createSum(), part: createSum() }));
+  const bare: number[] = [];
+  let since = 0; // rows of data since the last total
+  let data = 0;
+  rows.forEach((r, i) => {
+    if (extra.has(i) || !filled[i]) return;
+    const bareRow = filled[i] <= usual / 2 && columns.every((c) => blank(r[c]) || typeof r[c] === 'number');
+    const adds = !bareRow ? [] : figures.filter((c, k) => {
+      const v = r[c];
+      const near = (n: number): boolean => typeof v === 'number' && v !== 0 && Math.abs(v - n) < 0.005 + Math.abs(n) * 1e-12;
+      return (since > 1 && near(above[k].part.value())) || (data > 1 && near(above[k].all.value()));
+    });
+    if (adds.length) {
+      bare.push(i);
+      extra.add(i);
+      hits.push({ row: i, why: `${headers[adds[0]]} is the total of the rows above` });
+      for (const a of above) a.part = createSum();
+      since = 0;
+      return;
+    }
+    since++;
+    data++;
+    figures.forEach((c, k) => {
+      if (typeof r[c] !== 'number') return;
+      above[k].all.add(r[c]);
+      above[k].part.add(r[c]);
+    });
+  });
+  if (bare.length) {
+    totals += bare.length;
+    const only = new Set(bare);
+    const col = columns.find((c) => rows.every((r, i) => (!filled[i] || (extra.has(i) && !only.has(i)) ? true : blank(r[c]) === only.has(i))));
+    if (col !== undefined) steps.push({ do: 'rows', keep: false, col, test: 'blank', value: '' });
+  }
+  const names = headers.map((h, i) => new Set([same(h), same(from?.[i] ?? h)]));
+  let headings = 0;
+  rows.forEach((r, i) => {
+    let match = 0;
+    for (const c of columns) if (typeof r[c] === 'string' && names[c].has(same(r[c]))) match++;
+    if (match < 2 || match * 2 < filled[i]) return;
+    extra.add(i);
+    headings++;
+    hits.push({ row: i, why: 'The column headings again' });
+    const col = columns.find((c) => names[c].has(same(r[c])))!;
+    const value = String(r[col]).trim();
+    if (!steps.some((s) => s.do === 'rows' && s.col === col && s.value === value)) steps.push({ do: 'rows', keep: false, col, test: 'is', value });
+  });
+  const said = [...(totals ? [`${plural(totals, 'row')} ${totals === 1 ? 'holds a total or a balance' : 'hold totals or balances'}, so adding up the column would count ${totals === 1 ? 'it' : 'them'} too`] : []), ...(headings ? [`${plural(headings, 'row')} ${headings === 1 ? 'repeats' : 'repeat'} the column headings`] : [])];
+  return { hits, rows: extra, text: hits.length ? `${said.join('. ')}.` : '', steps, filled };
+}
+
+/** The sheet without them, and what was taken out. */
+export function withoutExtra(sheet: SheetData): SheetData {
+  const { rows } = extraRows(sheet);
+  if (!rows.size) return sheet;
+  let out = kept.get(sheet);
+  if (!out) kept.set(sheet, (out = pickRows(sheet, sheet.rows.flatMap((_, i) => (rows.has(i) ? [] : [i])))));
+  return out;
+}
+const kept = new WeakMap<SheetData, SheetData>();
+
 /** Run the checks one at a time, so the page can draw between them. */
 export function* healthChecks(sheet: SheetData, opts: HealthOptions = {}): Generator<Outcome> {
   const { headers, rows } = sheet;
@@ -108,90 +226,9 @@ export function* healthChecks(sheet: SheetData, opts: HealthOptions = {}): Gener
 
   if (!rows.length) return;
 
-  // ---- Rows that are not data. First, because the other checks leave them out.
-  const filled = rows.map((r) => r.reduce<number>((n, v) => n + (blank(v) ? 0 : 1), 0));
-  const usual = [...filled].sort((a, b) => a - b)[rows.length >> 1];
-  const extra = new Set<number>();
-  {
-    const hits: Hit[] = [];
-    const steps: PrepStep[] = [];
-    const exact = /^(?:(?:grand|sub|net|page|group)?[\s-]*totals?(?:\s+(?:amount|value))?|(?:opening|closing) balance|balance [bc]\/[fd]|(?:brought|carried) forward)\s*:?$/i;
-    let totals = 0;
-    for (const c of columns) {
-      if (kinds[c] !== 'text') continue;
-      const mine: number[] = [];
-      let mention = 0;
-      rows.forEach((r, i) => {
-        const v = r[c];
-        if (typeof v !== 'string' || v.length > 80 || !/total|balance|forward/i.test(v)) return;
-        if (/total/i.test(v)) mention++;
-        // A total row leaves most columns empty. An item called "Total station" does not.
-        const plain = exact.test(v.trim()) && (headers.length <= 3 || filled[i] < headers.length);
-        if ((plain || (/\btotals?\b/i.test(v) && filled[i] <= usual * 0.6)) && !extra.has(i)) mine.push(i);
-      });
-      for (const i of mine) {
-        extra.add(i);
-        hits.push({ row: i, why: `${headers[c]} is "${String(rows[i][c]).trim()}"` });
-      }
-      totals += mine.length;
-      if (!mine.length) continue;
-      const values = new Set(mine.map((i) => same(rows[i][c])));
-      if (mention === mine.length) steps.push({ do: 'rows', keep: false, col: c, test: 'contains', value: 'total' });
-      else for (const value of values) steps.push({ do: 'rows', keep: false, col: c, test: 'is', value });
-    }
-    // SAP and others put the total at the foot with nothing to say so: figures
-    // alone, equal to what stands above them.
-    const figures = columns.filter((c) => kinds[c] === 'number' && isMeasure(headers[c], rows.map((r) => r[c])));
-    const above = figures.map(() => ({ all: createSum(), part: createSum() }));
-    const bare: number[] = [];
-    let since = 0; // rows of data since the last total
-    let data = 0;
-    rows.forEach((r, i) => {
-      if (extra.has(i) || !filled[i]) return;
-      const bareRow = filled[i] <= usual / 2 && columns.every((c) => blank(r[c]) || typeof r[c] === 'number');
-      const adds = !bareRow ? [] : figures.filter((c, k) => {
-        const v = r[c];
-        const near = (n: number): boolean => typeof v === 'number' && v !== 0 && Math.abs(v - n) < 0.005 + Math.abs(n) * 1e-12;
-        return (since > 1 && near(above[k].part.value())) || (data > 1 && near(above[k].all.value()));
-      });
-      if (adds.length) {
-        bare.push(i);
-        extra.add(i);
-        hits.push({ row: i, why: `${headers[adds[0]]} is the total of the rows above` });
-        for (const a of above) a.part = createSum();
-        since = 0;
-        return;
-      }
-      since++;
-      data++;
-      figures.forEach((c, k) => {
-        if (typeof r[c] !== 'number') return;
-        above[k].all.add(r[c]);
-        above[k].part.add(r[c]);
-      });
-    });
-    if (bare.length) {
-      totals += bare.length;
-      const only = new Set(bare);
-      const col = columns.find((c) => rows.every((r, i) => (!filled[i] || (extra.has(i) && !only.has(i)) ? true : blank(r[c]) === only.has(i))));
-      if (col !== undefined) steps.push({ do: 'rows', keep: false, col, test: 'blank', value: '' });
-    }
-    const names = headers.map((h, i) => new Set([same(h), same(opts.from?.[i] ?? h)]));
-    let headings = 0;
-    rows.forEach((r, i) => {
-      let match = 0;
-      for (const c of columns) if (typeof r[c] === 'string' && names[c].has(same(r[c]))) match++;
-      if (match < 2 || match * 2 < filled[i]) return;
-      extra.add(i);
-      headings++;
-      hits.push({ row: i, why: 'The column headings again' });
-      const col = columns.find((c) => names[c].has(same(r[c])))!;
-      const value = String(r[col]).trim();
-      if (!steps.some((s) => s.do === 'rows' && s.col === col && s.value === value)) steps.push({ do: 'rows', keep: false, col, test: 'is', value });
-    });
-    const said = [...(totals ? [`${plural(totals, 'row')} ${totals === 1 ? 'holds a total or a balance' : 'hold totals or balances'}, so adding up the column would count ${totals === 1 ? 'it' : 'them'} too`] : []), ...(headings ? [`${plural(headings, 'row')} ${headings === 1 ? 'repeats' : 'repeat'} the column headings`] : [])];
-    yield outcome('extra', 'Total and heading rows', hits.length ? { ...found(hits), text: `${said.join('. ')}.`, steps } : {});
-  }
+  // First, because the other checks leave them out.
+  const { hits: extraHits, rows: extra, text: extraText, steps: extraSteps, filled } = extraRows(sheet, opts.from);
+  yield outcome('extra', 'Total and heading rows', extraHits.length ? { ...found(extraHits), text: extraText, steps: extraSteps } : {});
 
   const live = rows.map((_, i) => i).filter((i) => !extra.has(i) && filled[i] > 0);
 

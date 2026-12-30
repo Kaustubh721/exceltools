@@ -38,6 +38,18 @@ file. Column widths, frozen panes and page setup come from the first file.
 - A CSV value becomes a number only when nothing is lost. `00123` stays a code,
   and a number of 16 digits or more stays text.
 
+## Error cells
+
+- A cell with `#N/A`, `#REF!` or another Excel error is kept as that error, in the
+  preview and in every output format. In `.xlsx` output it is a real error cell. The
+  newest errors, such as `#SPILL!`, are written as text where a file is written plain.
+- An error has no figure, so totals leave it out. The app says how many there are, and
+  in which columns, before the work and again in the Checks panel.
+- Query and Python need each column to hold one type. There, an error in a column of
+  figures or dates becomes blank, and the table is marked *to check*.
+
+Until December 2026 the app read an error as a blank cell and did not say so.
+
 ## Title rows
 
 Rows above the header, such as a company name, are not data. The app looks for

@@ -11,6 +11,7 @@ import { buildSheet, buildSplit, confirmSize, SPLIT_OUTPUTS } from '../ui/delive
 import { handOver } from '../ui/checks';
 import { passOn } from '../ui/passon';
 import { overlapNote } from '../ui/overlap';
+import { dataNotes } from '../ui/datanotes';
 import { savedList } from '../ui/saved';
 import { el, button, selectField, checkboxList, radioGroup } from '../ui/controls';
 import { isFrom, isSameFile, openFile, onLeave } from '../core/workspace';
@@ -216,6 +217,13 @@ function renderSteps(root: HTMLElement): void {
   };
 
   host.append(
+    ...dataNotes(chosen().map((i) => ({ label: i.source, sheet: i.sheet })), {
+      leave: Boolean(steps.leaveTotals),
+      onChange: (leave) => {
+        steps.leaveTotals = leave;
+        renderSteps(root);
+      },
+    }),
     el('div', { class: 'recipe-steps' }, [
       step('Clean each file', Boolean(steps.clean), (on) => (steps.clean = on ? cleanOpts : undefined), () => {
         const { caseField, toggles } = cleanControls(cleanOpts);

@@ -16,6 +16,7 @@ import {
 } from './transform';
 import { createStore, type Kept } from './keep';
 import { guessHeader, headerCandidates, withHeader } from './header';
+import { leaveOut, leftOutStep } from './leftout';
 import type { Run } from './evidence';
 import type { SheetData } from './types';
 
@@ -24,6 +25,8 @@ export type RecipeOutput = 'xlsx' | 'csv' | 'sheets';
 /** Steps always run in this order: clean, stack, remove duplicates, split. */
 export interface RecipeSteps {
   clean?: CleanOptions;
+  /** Leave total, balance and repeated heading rows out of every file. */
+  leaveTotals?: boolean;
   addSource: boolean;
   dedupe?: { keys: string[]; keep: 'first' | 'last' };
   split?: SplitRule;
@@ -89,10 +92,12 @@ export function runRecipe(inputs: NamedSheet[], steps: RecipeSteps): RecipeRun {
 
   // Clean first, on each file: two spellings of a value must be one before
   // duplicates are looked for.
-  let sheets = inputs;
+  const left = leaveOut(inputs.map((i) => i.sheet), Boolean(steps.leaveTotals));
+  let sheets = inputs.map((input, i) => ({ ...input, sheet: left.sheets[i] }));
+  said.push(...leftOutStep(left.removed));
   if (steps.clean) {
     const opts = steps.clean;
-    sheets = inputs.map(({ source, sheet }) => {
+    sheets = sheets.map(({ source, sheet }) => {
       const r = cleanSheet(sheet, opts);
       blanks += r.rowsRemoved;
       unread += r.numbersUnconverted;
@@ -125,7 +130,8 @@ export function runRecipe(inputs: NamedSheet[], steps: RecipeSteps): RecipeRun {
     run: {
       inputs: inputs.map((i) => i.sheet),
       results: parts.map((p) => p.sheet),
-      removed: [{ label: 'Removed as blank', count: blanks }, ...(dropped ? [dropped] : [])],
+      findings: left.findings,
+      removed: [...left.removed, { label: 'Removed as blank', count: blanks }, ...(dropped ? [dropped] : [])],
       readText: Boolean(steps.clean?.numbersFromText),
       steps: said,
     },
@@ -146,6 +152,7 @@ export function describeClean(o: CleanOptions): string {
 
 export function describeSteps(s: RecipeSteps): string {
   return [
+    s.leaveTotals && 'Leave out totals',
     s.clean && 'Clean',
     'Stack',
     s.dedupe && `Remove duplicates by ${s.dedupe.keys.join(' + ') || 'whole row'}`,

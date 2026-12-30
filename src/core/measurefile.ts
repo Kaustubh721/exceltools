@@ -2,6 +2,7 @@
 // the spreadsheet library, which only the worker loads.
 import * as XLSX from 'xlsx';
 import { measure, combine, type Measure, type SheetLayout } from './evidence';
+import { errorText } from './errors';
 import { jsonKeys } from './serialize';
 import { decodeText } from './readbook';
 import type { CellValue } from './types';
@@ -20,6 +21,10 @@ export function measureFile(buffer: ArrayBuffer, name: string, sheets: SheetLayo
   return combine(
     sheets.map(({ headerRow, firstCol, headers }, i) => {
       const ws = wb.Sheets[wb.SheetNames[i]];
+      for (const ref in ws) {
+        const cell = ws[ref] as XLSX.CellObject;
+        if (ref[0] !== '!' && cell.t === 'e') Object.assign(cell, { t: 's', v: errorText(cell) });
+      }
       const end = XLSX.utils.decode_range(ws['!ref'] ?? 'A1').e;
       if (end.r < headerRow) return measure([], headers);
       const range = { s: { r: headerRow, c: firstCol }, e: { r: end.r, c: Math.max(end.c, firstCol) } };

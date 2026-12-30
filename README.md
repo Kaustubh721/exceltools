@@ -7,7 +7,7 @@ PWA. Built for accountants and finance teams, not engineers.
 
 > **Status:** Phases 0–4 complete; Phase 5 hardening mostly done (tests, CI,
 > security, performance, fidelity — only the real-PC pilot remains). Eleven tools
-> live, plus native Excel Table import. 376 unit + 120 E2E tests in CI.
+> live, plus native Excel Table import. 394 unit + 125 E2E tests in CI.
 > See [`docs/`](docs/).
 
 ## Live app
@@ -56,12 +56,25 @@ it. After a download from the light tools, a **Checks** panel reopens the file a
 shows that rows and totals agree with the input. It is on screen only and is never
 added to your files.
 
+### Untidy data is pointed out
+
+Three things make a total wrong without a word: a cell with an error such as `#N/A`, a
+total row among the data, and an amount stored as text. The tools say where these are
+before you start, and the Checks panel says so again after a download.
+
+- **Error cells** stay as they are, shown in red. Totals leave them out.
+- **Total, balance and repeated heading rows** stay in unless you tick *Leave these rows
+  out*. Merge, Clean, Dedupe, Split, Pivot and Recipes offer this.
+- **Pivot** reads an amount stored as text, such as `1,000`, and says how many it read.
+- **Merge** gives the source file, sheet and row number of every row.
+
 ### Add a file once
 
 A file added in any tool can be used in every other. If it is the only one, it opens by
 itself when you go to the next tool. If there are several, each has an **Open** button under
-the *Add files* box. A tool with no file in it shows its three steps. **Files** in the top bar lists them, and removes them. They are held in the tab only
-and go when it is closed or reloaded. A header row chosen in one tool holds in the rest.
+the *Add files* box. A tool with no file in it shows its three steps.
+**Files** in the top bar lists them, and removes them. They are held in the tab only and
+go when it is closed or reloaded. A header row chosen in one tool holds in the rest.
 If the file is changed on the computer afterwards, the app says so when it is next used.
 
 ### Pass a result to the next tool
@@ -249,9 +262,9 @@ Full rationale: [`docs/TECH_DECISIONS.md`](docs/TECH_DECISIONS.md).
 
 ## Quality
 
-- **376 unit tests** (Vitest) over the pure modules — transform, validation, zip,
+- **394 unit tests** (Vitest) over the pure modules — transform, validation, zip,
   tables, source, plus the notebook's `.ipynb` round-trip (results included),
-  error translation, draft storage and syntax highlighting — and **120 E2E tests**
+  error translation, draft storage and syntax highlighting — and **125 E2E tests**
   (Playwright): one per tool, Excel-Table import, staged rename + schema, a
   **no-external-requests privacy guard**, and the notebook's save/reopen,
   recovery and plain-English errors.
@@ -276,8 +289,8 @@ npm install
 npm run dev        # dev server
 npm run build      # → dist/ (static, self-contained)
 npm run preview    # serve dist/ locally; test PWA + offline in DevTools
-npm run test       # 376 unit tests (Vitest)
-npm run test:e2e   # 120 E2E tests (Playwright, against the production build)
+npm run test       # 394 unit tests (Vitest)
+npm run test:e2e   # 125 E2E tests (Playwright, against the production build)
 npm run package    # → exceltools-offline.zip (offline distributable)
 npm run typecheck
 ```

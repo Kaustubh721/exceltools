@@ -5,6 +5,7 @@
 // time, so a step can be changed or taken out later, and the effect of each one
 // can be stated. Cleaning inside code or SQL leaves no such record.
 import { detectColumn, hintFromName } from './coltype';
+import { isError } from './errors';
 import { measure, type Tally } from './evidence';
 import { applyTypes } from './source';
 import { cleanSheet, dedupeByKeys, pickRows } from './transform';
@@ -154,7 +155,7 @@ export function detectTypes(sheet: SheetData, keepNumbers = false) {
   return sheet.headers.map((h, i) => {
     const values = sheet.rows.map((r) => r[i] ?? null);
     const found = detectColumn(h, values);
-    const allNumbers = keepNumbers && found.type === 'text' && values.some((v) => typeof v === 'number') && values.every((v) => typeof v === 'number' || text(v) === '');
+    const allNumbers = keepNumbers && found.type === 'text' && values.some((v) => typeof v === 'number') && values.every((v) => typeof v === 'number' || text(v) === '' || isError(v));
     return allNumbers ? { type: 'number' as ColType } : found;
   });
 }

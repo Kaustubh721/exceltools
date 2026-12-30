@@ -66,7 +66,8 @@ export const TOOLS: ToolDef[] = [
     help: [
       'Add two or more files; every sheet is listed below.',
       'Stack rows to append them into one sheet, or keep each as a separate sheet.',
-      'Select Merge & download.',
+      'Rows that look like totals are pointed out. Tick Leave these rows out if you do not want them.',
+      'Select Merge & download. Each row says which file, sheet and row it came from.',
     ],
     helpNote: 'Row stacking aligns columns by header name, so files with the same headers combine cleanly. If a file repeats a column name, every copy is kept, first with first and second with second. Excel output keeps the formatting of .xlsx files; formulas become values.',
     mount: async (root) => (await import('../tools/merge')).mountMerge(root),

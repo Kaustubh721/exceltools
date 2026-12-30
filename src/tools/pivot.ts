@@ -6,14 +6,22 @@ import { createDataGrid } from '../ui/datagrid';
 import { toast } from '../ui/toast';
 import { el, button, selectField, checkboxList, escapeHtml } from '../ui/controls';
 import { headerField } from '../ui/headerpick';
-import { serializeSheet } from '../core/parser';
+import { buildSheet } from '../ui/deliver';
+import { handOver } from '../ui/checks';
+import { dataNotes } from '../ui/datanotes';
+import { findingList } from '../ui/sanity';
+import { leaveOut, leftOutStep } from '../core/leftout';
+import { figureNotes, figuresIn, sumFinding, type Figures } from '../core/pivotvalues';
+import type { Run } from '../core/evidence';
+import type { Finding } from '../core/sanity';
 import { openFile, onLeave } from '../core/workspace';
-import { downloadBlob } from '../core/fileio';
 import { passOn } from '../ui/passon';
 import { resultName } from '../core/trail';
 import type { SheetData, ExportFormat } from '../core/types';
 
 const PREVIEW_ROWS = 5000;
+/** The value column read as figures, beside the column as the file has it. */
+const FIGURES = '__figures';
 const AGGS = [
   { value: 'SUM', label: 'Sum' },
   { value: 'AVG', label: 'Average' },
@@ -26,15 +34,21 @@ const AGGS = [
 let headers: string[] = [];
 let sheets: SheetData[] = [];
 let sheetIdx = 0;
+let noTotals = false;
+/** The rows in the engine: a sheet, with or without its totals and a column of figures. */
+let inEngine: { rows: SheetData; col: number } | null = null;
 let fileBase = 'data';
 let fileName = 'data';
 
 export function mountPivot(root: HTMLElement): void {
   headers = [];
+  noTotals = false;
+  inEngine = null;
   onLeave(() => {
     // Nothing was loaded, so do not fetch the engine just to clear it.
     if (sheets.length) void import('../core/duckdb').then((duck) => duck.dropTable(duck.PIVOT_TABLE));
     sheets = [];
+    inEngine = null;
   });
   root.innerHTML = `
     <div class="tool-body"><div id="dz"></div><div id="config"></div><div id="result"></div></div>`;
@@ -52,6 +66,7 @@ export function mountPivot(root: HTMLElement): void {
           const read = await openFile(file);
           if (!root.isConnected) return; // left while it was being read
           sheets = read.sheets;
+          noTotals = false;
           await useSheet(root, 0);
         } catch (e) {
           cfg.innerHTML = '';
@@ -66,9 +81,8 @@ export function mountPivot(root: HTMLElement): void {
 async function useSheet(root: HTMLElement, i: number): Promise<void> {
   const duck = await import('../core/duckdb');
   if (!root.isConnected) return;
-  const cols = await duck.registerSheet(duck.PIVOT_TABLE, sheets[i]);
-  if (!root.isConnected) return;
-  headers = cols;
+  headers = duck.distinctNames(sheets[i].headers);
+  inEngine = null;
   sheetIdx = i;
   renderConfig(root);
 }
@@ -101,6 +115,13 @@ function renderConfig(root: HTMLElement): void {
       button('Open another', () => mountPivot(root), 'btn-ghost'),
     ]),
     el('div', { class: 'config-bar' }, [sheetWrap, headWrap]),
+    ...dataNotes([{ label: fileName, sheet: sheets[sheetIdx] }], {
+      leave: noTotals,
+      onChange: (leave) => {
+        noTotals = leave;
+        root.querySelector<HTMLElement>('#result')!.innerHTML = '';
+      },
+    }),
     el('div', { class: 'options-panel' }, [groupPick.wrap]),
     el('div', { class: 'config-bar' }, [valWrap, aggWrap, run]),
   );
@@ -114,37 +135,66 @@ async function runPivot(root: HTMLElement, groups: string[], value: string, agg:
   }
   host.innerHTML = `<div class="loading">Aggregating…</div>`;
 
-  const q = (id: string) => `"${id.replace(/"/g, '""')}"`;
-  const groupList = groups.map(q).join(', ');
-  const aggExpr =
-    agg === 'COUNT'
-      ? `COUNT(${q(value)})`
-      : agg === 'COUNT_DISTINCT'
-        ? `COUNT(DISTINCT ${q(value)})`
-        : `${agg}(${q(value)})`;
-  const label = `${agg === 'COUNT_DISTINCT' ? 'COUNT DISTINCT' : agg} of ${value}`;
   const input = sheets[sheetIdx];
   const duck = await import('../core/duckdb');
+  const q = (id: string) => `"${id.replace(/"/g, '""')}"`;
+  const groupList = groups.map(q).join(', ');
+  const col = headers.indexOf(value);
+  const { sheets: [rows], ...left } = leaveOut([input], noTotals);
+
+  // Sums need figures. The smallest and largest of a column of dates or names do not.
+  const adds = agg === 'SUM' || agg === 'AVG';
+  let figures: Figures | null = adds || agg === 'MIN' || agg === 'MAX' ? figuresIn(rows, col) : null;
+  if (figures && !adds && figures.figures <= figures.unread) figures = null;
+  if (figures && adds && !figures.figures) {
+    host.innerHTML = '';
+    host.append(el('div', { class: 'stage-expects' }, [`"${value}" holds no figures, so there is nothing to add up. Choose another value column, or Count.`]));
+    return;
+  }
+  // The engine keeps the column as it is for grouping, and has the figures beside it.
+  const mixed = figures && (figures.fromText || figures.unread || figures.errors) ? figures : null;
+  const source = mixed ? FIGURES : value;
+  const aggExpr = agg === 'COUNT' ? `COUNT(${q(value)})` : agg === 'COUNT_DISTINCT' ? `COUNT(DISTINCT ${q(value)})` : `${agg}(${q(source)})`;
+  const label = `${agg === 'COUNT_DISTINCT' ? 'COUNT DISTINCT' : agg} of ${value}`;
   const sql =
     `SELECT ${groupList}, ${aggExpr} AS ${q(label)} ` +
     `FROM ${duck.PIVOT_TABLE} GROUP BY ${groupList} ORDER BY ${groupList}`;
 
   try {
+    const want = mixed ? col : -1;
+    if (inEngine?.rows !== rows || inEngine.col !== want) {
+      inEngine = null;
+      await duck.registerSheet(duck.PIVOT_TABLE, mixed ? { ...rows, headers: [...rows.headers, FIGURES], rows: rows.rows.map((r, i) => [...r, mixed.values[i]]) } : rows);
+      if (!root.isConnected) return;
+      inEngine = { rows, col: want };
+    }
     const { sheet, elapsedMs } = await duck.runQuery(sql);
-    renderResult(host, input, sheet, elapsedMs, `Pivot: ${label}, grouped by ${groups.join(' and ')}`);
+    if (!root.isConnected) return;
+    const notes = figures ? figureNotes(value, figures) : [];
+    // Every group together should come to the column's own total.
+    const agrees = agg === 'SUM' && figures ? [sumFinding(label, sheet.rows.map((r) => r[groups.length]), figures.values)] : [];
+    renderResult(host, sheet, elapsedMs, notes, {
+      inputs: [input],
+      results: [sheet],
+      tallies: [],
+      findings: [...left.findings, { label: 'Pivot', items: [...agrees, ...(figures?.unread ? [{ state: 'look', text: notes[notes.length - 1] } satisfies Finding] : [])] }],
+      steps: [...leftOutStep(left.removed), ...notes, `Pivot: ${label}, grouped by ${groups.join(' and ')}`],
+    });
   } catch (e) {
     host.innerHTML = '';
-    host.append(el('div', { class: 'sql-error' }, [`Pivot failed: ${msg(e)}. Tip: for Sum/Average the value column must be numeric.`]));
+    host.append(el('div', { class: 'sql-error' }, [`Pivot failed: ${msg(e)}`]));
   }
 }
 
-function renderResult(host: HTMLElement, input: SheetData, sheet: SheetData, elapsedMs: number, step: string): void {
+function renderResult(host: HTMLElement, sheet: SheetData, elapsedMs: number, notes: string[], record: Run): void {
   host.innerHTML = '';
   host.append(
     el('div', { class: 'sheet-meta' }, [
       `${sheet.totalRows.toLocaleString()} group(s) · ${elapsedMs.toFixed(0)} ms` +
         (sheet.totalRows > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
     ]),
+    ...(notes.length ? [el('div', { class: 'stage-expects', role: 'status' }, notes.map((n) => el('div', {}, [n])))] : []),
+    ...record.findings!.filter((f) => f.label === 'Pivot').flatMap((f) => (f.items.some((i) => i.state === 'ok') ? [findingList(f.items.filter((i) => i.state === 'ok'))] : [])),
   );
 
   const dl = selectField('Download as', [
@@ -152,12 +202,17 @@ function renderResult(host: HTMLElement, input: SheetData, sheet: SheetData, ela
     { value: 'csv', label: 'CSV (.csv)' },
     { value: 'json', label: 'JSON (.json)' },
   ], 'xlsx');
+  const checks = el('div');
   const dlBtn = button('Download pivot', async () => {
-    const { blob, ext } = await serializeSheet(sheet, dl.select.value as ExportFormat);
-    downloadBlob(blob, `${fileBase}_pivot.${ext}`);
-    toast(`Pivot downloaded (.${ext})`, 'success', 3000);
+    try {
+      const out = await buildSheet(sheet, dl.select.value as ExportFormat, `${fileBase}_pivot`);
+      toast(`Pivot downloaded → ${out.name}`, 'success', 3000);
+      await handOver(checks, record, out);
+    } catch (e) {
+      toast(`Download failed: ${msg(e)}`, 'error', 8000);
+    }
   });
-  host.append(el('div', { class: 'config-bar' }, [dl.wrap, dlBtn, passOn(() => ({ name: resultName(fileName, 'pivot'), run: { inputs: [input], results: [sheet], tallies: [], steps: [step] } }))]));
+  host.append(el('div', { class: 'config-bar' }, [dl.wrap, dlBtn, passOn(() => ({ name: resultName(fileName, 'pivot'), run: record }))]), checks);
 
   if (sheet.rows.length) {
     const view: SheetData = sheet.rows.length > PREVIEW_ROWS ? { ...sheet, rows: sheet.rows.slice(0, PREVIEW_ROWS) } : sheet;

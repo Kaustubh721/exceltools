@@ -4,6 +4,7 @@
 // no upper cap), double-click a handle to autofit the full loaded column, and
 // user widths persist for the session per column-set so re-renders keep them.
 // Shared by every tool that shows tabular results.
+import { isError } from '../core/errors';
 import { escapeHtml } from './controls';
 import { hintFromName, isMeasure } from '../core/coltype';
 import { showDate } from '../core/dates';
@@ -71,7 +72,7 @@ export function createDataGrid(sheet: SheetData, opts: DataGridOptions = {}): HT
     let seen = false;
     for (let r = 0; r < Math.min(sheet.rows.length, SAMPLE); r++) {
       const v = sheet.rows[r][ci];
-      if (v === null || v === undefined || v === '') continue;
+      if (v === null || v === undefined || v === '' || isError(v)) continue;
       if (typeof v !== 'number') return false;
       seen = true;
     }
@@ -86,7 +87,7 @@ export function createDataGrid(sheet: SheetData, opts: DataGridOptions = {}): HT
   const paise = grouped.map((g, ci) => g && hints[ci] === 'amount' && sheet.rows.some((r) => typeof r[ci] === 'number' && !Number.isInteger(r[ci])));
   const dateCols = sheet.headers.map((_, ci) => {
     if (!opts.formatted) return false;
-    const seen = sheet.rows.slice(0, SAMPLE).map((r) => r[ci]).filter((v) => !isBlank(v));
+    const seen = sheet.rows.slice(0, SAMPLE).map((r) => r[ci]).filter((v) => !isBlank(v) && !isError(v));
     return seen.length > 0 && seen.every((v) => showDate(v) !== null);
   });
   const textOf = (v: CellValue, ci: number): string => {
@@ -182,7 +183,7 @@ export function createDataGrid(sheet: SheetData, opts: DataGridOptions = {}): HT
         `<div class="grid-row" style="top:${i * ROW_HEIGHT}px;grid-template-columns:${t}">` +
         `<div class="grid-cell grid-rownum">${i + 1}</div>` +
         rowAt(i)
-          .map((c, ci) => `<div class="grid-cell${numericCols[ci] ? ' grid-num' : ''}">${escapeHtml(textOf(c, ci))}</div>`)
+          .map((c, ci) => `<div class="grid-cell${numericCols[ci] ? ' grid-num' : ''}${isError(c) ? ' is-error' : ''}">${escapeHtml(textOf(c, ci))}</div>`)
           .join('') +
         `</div>`;
     }

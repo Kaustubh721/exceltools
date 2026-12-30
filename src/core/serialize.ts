@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import { neutralizeSheet } from './csvsafe';
 import { escapeHtml } from './escape';
 import { uniqueSheetName } from './sheetname';
+import { errorCode, isError } from './errors';
 import { isoToSerial, DATE_FMT_ID, DATETIME_FMT_ID } from './dates';
 import type { SheetData, CellValue, ExportFormat } from './types';
 
@@ -52,11 +53,14 @@ export function serializeSheetTo(sheet: SheetData, format: ExportFormat): Serial
   }
 }
 
-/** Rows as a worksheet, with ISO date text written as real Excel dates. */
+/** Rows as a worksheet, with ISO date text written as real Excel dates and error text as
+ *  real errors. */
 function toWorksheet(sheet: SheetData): XLSX.WorkSheet {
   const ws = XLSX.utils.aoa_to_sheet([sheet.headers, ...sheet.rows] as CellValue[][]);
   sheet.rows.forEach((r, i) =>
     r.forEach((v, c) => {
+      const code = isError(v) ? errorCode(String(v)) : undefined;
+      if (code !== undefined) ws[XLSX.utils.encode_cell({ r: i + 1, c })] = { t: 'e', v: code, w: String(v) };
       const d = isoToSerial(v);
       if (d) ws[XLSX.utils.encode_cell({ r: i + 1, c })] = { t: 'n', v: d.serial, z: XLSX.SSF.get_table()[d.hasTime ? DATETIME_FMT_ID : DATE_FMT_ID] };
     }),

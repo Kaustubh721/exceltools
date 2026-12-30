@@ -9,6 +9,8 @@ import { splitControls, type SplitChoice } from '../ui/splitrule';
 import { buildSplit, confirmSize, SPLIT_OUTPUTS, type SplitOutput } from '../ui/deliver';
 import { handOver } from '../ui/checks';
 import { passOn } from '../ui/passon';
+import { dataNotes } from '../ui/datanotes';
+import { leaveOut, leftOutStep } from '../core/leftout';
 import { resultName } from '../core/trail';
 import type { Run } from '../core/evidence';
 import { el, button, selectField } from '../ui/controls';
@@ -20,6 +22,7 @@ let wb: Workbook | null = null;
 let fileName = 'data';
 let baseName = 'data';
 let sheetIdx = 0;
+let noTotals = false;
 let output: SplitOutput = 'xlsx';
 let choice: SplitChoice | { kind: SplitChoice['kind'] } = { kind: 'column' };
 
@@ -41,6 +44,7 @@ export function mountSplit(root: HTMLElement): void {
         try {
           wb = await openFile(file);
           sheetIdx = 0;
+          noTotals = false;
           renderConfig(root);
         } catch (e) {
           toast(`Could not parse "${file.name}": ${msg(e)}`, 'error', 8000);
@@ -81,15 +85,22 @@ function renderConfig(root: HTMLElement): void {
   const { wrap: outWrap, select: outSel } = selectField('Split into', SPLIT_OUTPUTS, output);
   const rule = splitControls({ sheet, tabs: sheets.length, start: choice, onChange: () => update() });
   const estimate = el('div', { class: 'sheet-meta' });
+  const notes = el('div', {}, dataNotes([{ label: fileName, sheet }], {
+    leave: noTotals,
+    onChange: (leave) => {
+      noTotals = leave;
+      update();
+    },
+  }));
   const goBtn = button('Split & download .zip', () => runSplit(root, getParts));
 
-  const getParts = (): SplitPart[] => (choice.kind === 'sheet' ? splitBySheet(sheets) : applySplit(sheet, choice as Exclude<SplitChoice, { kind: 'sheet' }>));
+  const getParts = (): SplitPart[] => (choice.kind === 'sheet' ? splitBySheet(sheets) : applySplit(leaveOut([sheet], noTotals).sheets[0], choice as Exclude<SplitChoice, { kind: 'sheet' }>));
 
   const update = () => {
     choice = rule.get();
     const bySheet = choice.kind === 'sheet';
     // `hidden` loses to .field's display:flex, so drive display directly.
-    for (const w of [sheetWrap, headWrap]) w.style.display = bySheet ? 'none' : '';
+    for (const w of [sheetWrap, headWrap, notes]) w.style.display = bySheet ? 'none' : '';
     // Splitting tabs into tabs would hand back the same workbook.
     outSel.querySelector<HTMLOptionElement>('[value="sheets"]')!.disabled = bySheet;
     if (bySheet && output === 'sheets') outSel.value = output = 'xlsx';
@@ -123,6 +134,7 @@ function renderConfig(root: HTMLElement): void {
       button('Open another', () => mountSplit(root), 'btn-ghost'),
     ]),
     el('div', { class: 'config-bar' }, [sheetWrap, headWrap, outWrap]),
+    notes,
     el('div', { class: 'options-panel' }, rule.nodes),
     estimate,
     el('div', { class: 'config-bar' }, [
@@ -141,7 +153,9 @@ function recordOf(parts: SplitPart[], into: SplitOutput): Run {
   const bySheet = choice.kind === 'sheet';
   const how = bySheet ? 'Split by sheet' : describeSplit(choice as Exclude<SplitChoice, { kind: 'sheet' }>);
   const unit = into === 'sheets' ? 'sheets in one workbook' : `${into === 'csv' ? 'CSV' : 'Excel'} files`;
-  return { inputs: bySheet ? wb!.sheets : [wb!.sheets[sheetIdx]], results: parts.map((p) => p.sheet), steps: [`${how}, into ${parts.length} ${unit}`] };
+  const inputs = bySheet ? wb!.sheets : [wb!.sheets[sheetIdx]];
+  const { removed, findings } = bySheet ? { removed: [], findings: [] } : leaveOut(inputs, noTotals);
+  return { inputs, results: parts.map((p) => p.sheet), removed, findings, steps: [...leftOutStep(removed), `${how}, into ${parts.length} ${unit}`] };
 }
 
 async function runSplit(root: HTMLElement, getParts: () => SplitPart[]): Promise<void> {

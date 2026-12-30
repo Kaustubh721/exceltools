@@ -12,6 +12,7 @@
 // away from arithmetic, never promote it into arithmetic — the failure of
 // guessing wrong in that direction is a wrong total, which is the one outcome an
 // audit tool must not produce quietly.
+import { isError } from './errors';
 import { isoToSerial, readDate, regionOrder, type DateOrder, remembered } from './dates';
 import { numberFromText } from './numtext';
 import type { CellValue, ColType } from './types';
@@ -22,7 +23,7 @@ const IDENTIFIER_WORDS = new Set(
     'voucher vch invoice inv bill challan receipt cheque check serial sr sl pin zip phone mobile ' +
     'contact tel fax key barcode sku part batch lot folio token irn ack utr po gl ' +
     // As SAP heads them, in short and by field name.
-    'cocd bukrs plnt plant werks itm belnr ebeln ebelp lifnr kunnr matnr').split(' '),
+    'row cocd bukrs plnt plant werks itm belnr ebeln ebelp lifnr kunnr matnr').split(' '),
 );
 
 /** Words that read as a person, party or place — never arithmetic. */
@@ -148,7 +149,8 @@ const MOSTLY = 0.8;
  * a table and then wonders what Auto decided.
  */
 export function detectColumn(name: string, values: CellValue[]): Detected {
-  const filled = values.filter(isFilled);
+  // An error is a value that is missing. It says nothing about what the column holds.
+  const filled = values.filter((v) => isFilled(v) && !isError(v)) as (string | number | boolean)[];
   if (!filled.length) return { type: 'text' };
   const hint = hintFromName(name);
 

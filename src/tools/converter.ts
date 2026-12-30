@@ -12,6 +12,7 @@ import { openFile } from '../core/workspace';
 import { headerField } from '../ui/headerpick';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
+import { errorNote } from '../ui/datanotes';
 import { resolveSource } from '../core/source';
 import type { Workbook, ExportFormat, SheetData } from '../core/types';
 
@@ -81,9 +82,9 @@ function renderConfig(body: HTMLElement, fileName: string, wb: Workbook): void {
     setup ? resolveSource(setup.def, setup.getSpec()) : wb.sheets[Number(srcSel.value.slice(1))];
 
   const renderPreview = () => {
-    const sheet = previewSheet(currentSheet());
-    gridHost.innerHTML = '';
-    gridHost.append(sheet.rows.length ? createDataGrid(sheet) : el('div', { class: 'empty' }, ['No data rows.']));
+    const all = currentSheet();
+    const sheet = previewSheet(all);
+    gridHost.replaceChildren(...errorNote([all]), sheet.rows.length ? createDataGrid(sheet) : el('div', { class: 'empty' }, ['No data rows.']));
   };
 
   const showPanel = () => {

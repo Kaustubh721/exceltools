@@ -11,6 +11,8 @@ import { headerField } from '../ui/headerpick';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
 import { passOn } from '../ui/passon';
+import { dataNotes } from '../ui/datanotes';
+import { leaveOut, leftOutStep } from '../core/leftout';
 import { resultName } from '../core/trail';
 import type { Run } from '../core/evidence';
 import { columnLabels, dedupeByKeys, type DedupeResult } from '../core/transform';
@@ -26,6 +28,7 @@ const FORMATS = [
 let wb: Workbook | null = null;
 let fileName = 'data';
 let sheetIdx = 0;
+let noTotals = false;
 let keep: 'first' | 'last' = 'first';
 
 export function mountDedupe(root: HTMLElement): void {
@@ -44,6 +47,7 @@ export function mountDedupe(root: HTMLElement): void {
         try {
           wb = await openFile(file);
           sheetIdx = 0;
+          noTotals = false;
           renderConfig(root);
         } catch (e) {
           toast(`Could not parse "${file.name}": ${msg(e)}`, 'error', 8000);
@@ -54,6 +58,11 @@ export function mountDedupe(root: HTMLElement): void {
 }
 
 function renderConfig(root: HTMLElement): void {
+  // The result on the screen was made the other way.
+  const setTotals = (leave: boolean): void => {
+    noTotals = leave;
+    root.querySelector<HTMLElement>('#result')!.innerHTML = '';
+  };
   const host = root.querySelector<HTMLElement>('#config')!;
   host.innerHTML = '';
   root.querySelector<HTMLElement>('#result')!.innerHTML = '';
@@ -93,7 +102,8 @@ function renderConfig(root: HTMLElement): void {
   const run = button('Remove duplicates', () => {
     const keys = getKeys();
     const by = keys.length ? keys.map((k) => labels[k]).join(' + ') : 'whole row';
-    renderResult(root, sheet, dedupeByKeys(sheet, keys, keep), fmtSel.value as ExportFormat, `Removed duplicates by ${by}, keeping the ${keep}`);
+    const { sheets: [rows], ...left } = leaveOut([sheet], noTotals);
+    renderResult(root, sheet, dedupeByKeys(rows, keys, keep), fmtSel.value as ExportFormat, { ...left, steps: [...leftOutStep(left.removed), `Removed duplicates by ${by}, keeping the ${keep}`] });
   });
 
   host.append(
@@ -102,12 +112,13 @@ function renderConfig(root: HTMLElement): void {
       button('Open another', () => mountDedupe(root), 'btn-ghost'),
     ]),
     el('div', { class: 'config-bar' }, [sheetWrap, headWrap]),
+    ...dataNotes([{ label: fileName, sheet }], { leave: noTotals, onChange: setTotals }),
     el('div', { class: 'options-panel' }, [keysWrap, keepCtrl]),
     el('div', { class: 'config-bar' }, [fmtWrap, run]),
   );
 }
 
-function renderResult(root: HTMLElement, input: SheetData, result: DedupeResult, format: ExportFormat, step: string): void {
+function renderResult(root: HTMLElement, input: SheetData, result: DedupeResult, format: ExportFormat, done: Pick<Run, 'removed' | 'findings' | 'steps'>): void {
   const host = root.querySelector<HTMLElement>('#result')!;
   host.innerHTML = '';
 
@@ -125,8 +136,8 @@ function renderResult(root: HTMLElement, input: SheetData, result: DedupeResult,
   const record: Run = {
     inputs: [input],
     results: [result.sheet],
-    removed: [{ label: 'Removed as duplicates', count: result.removed, rows: { headers: input.headers, rows: result.removedRows } }],
-    steps: [step],
+    ...done,
+    removed: [...(done.removed ?? []), { label: 'Removed as duplicates', count: result.removed, rows: { headers: input.headers, rows: result.removedRows } }],
   };
   const dlBtn = button('Download result', async () => {
     try {

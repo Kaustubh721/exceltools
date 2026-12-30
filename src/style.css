@@ -395,6 +395,7 @@ html, body { overflow: hidden; }
 .grid-row:hover .grid-rownum { background: #ece7d8; }
 /* Figures line up on the right and share one width per digit, so a column of
    numbers can be read down — and a stray order of magnitude stands out. */
+.grid-row .is-error { color: var(--rgy-red); font-weight: 500; }
 .grid-row .grid-num, .grid-header .grid-num { text-align: right; font-variant-numeric: tabular-nums; }
 /* Sortable headers: everyone who has used a spreadsheet tries this first. */
 .grid-header .is-sortable { cursor: pointer; user-select: none; }
@@ -486,6 +487,8 @@ html, body { overflow: hidden; }
 .nb-title::placeholder { color: var(--rgy-ink-faint); font-style: italic; }
 
 .stage-expects { margin: 8px 0 2px; padding: 8px 12px; border-left: 3px solid var(--rgy-gold); border-radius: var(--rgy-radius-sm); background: color-mix(in srgb, var(--rgy-gold) 8%, var(--rgy-panel)); font-size: 14px; color: var(--rgy-ink); }
+.stage-expects .checkbox { margin-top: 6px; }
+.stage-expects details > summary { cursor: pointer; }
 
 .out-empty { padding: 10px 12px; border-radius: var(--rgy-radius-sm); background: var(--rgy-panel-subtle); font-size: 14px; color: var(--rgy-ink-soft); }
 

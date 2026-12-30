@@ -4,6 +4,7 @@
 // The output side is measured by opening the finished file and reading it back,
 // not from the rows the tool believes it wrote. A control that reads its own
 // intentions proves nothing.
+import { errorFinding } from './errors';
 import { columnLabels } from './transform';
 import { hintFromName } from './coltype';
 import { numberFromText } from './numtext';
@@ -141,6 +142,8 @@ export interface Run {
   sources?: SheetData[];
   /** What the sanity checks said about each result handed over. */
   findings?: { label: string; items: Finding[] }[];
+  /** Columns of the result that the tool made itself, such as Source Row. */
+  added?: string[];
   steps: string[];
 }
 
@@ -207,7 +210,7 @@ export function buildEvidence(run: Run, written: Measure | null): Evidence {
   const lines: TotalLine[] = [];
   let columnsChecked = 0;
   const find = (m: Measure, label: string) => m.columns.find((c) => c.label === label);
-  const labels = [...new Set([...before.columns, ...after.columns].map((c) => c.label))];
+  const labels = [...new Set([...before.columns, ...after.columns].map((c) => c.label))].filter((l) => !run.added?.includes(l));
   for (const label of run.tallies && !run.totals ? [] : labels) {
     const [i, r, o] = [find(before, label), find(taken, label), find(after, label)];
     if (!i?.figures && !i?.unread && !o?.figures) continue;
@@ -229,6 +232,7 @@ export function buildEvidence(run: Run, written: Measure | null): Evidence {
 
   const tallies = run.tallies ? [...run.tallies, reopened] : [rows];
   const { files, stages } = joinTrails(run.sources ?? run.inputs);
+  const errors = errorFinding(run.sources ?? run.inputs);
   return {
     ok: tallies.every((t) => t.ok) && lines.every((l) => l.state !== 'bad') && stages.every((s) => s.agrees !== false),
     sources: files,
@@ -236,7 +240,7 @@ export function buildEvidence(run: Run, written: Measure | null): Evidence {
     tallies,
     totals: lines,
     columnsChecked,
-    findings: (run.findings ?? []).filter((f) => f.items.length),
+    findings: [...(errors ? [{ label: 'Error cells', items: [errors] }] : []), ...(run.findings ?? [])].filter((f) => f.items.length),
     steps: run.steps,
   };
 }

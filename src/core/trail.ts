@@ -57,8 +57,8 @@ const total = (sheets: SheetData[]): number => sheets.reduce((n, s) => n + s.row
 export function extendTrail(tool: string, name: string, run: Run): Trail {
   const inputs = run.sources ?? run.inputs;
   const before = joinTrails(inputs);
-  const { ok } = buildEvidence(run, null);
-  const looks = (run.findings ?? []).reduce((n, f) => n + f.items.filter((i) => i.state === 'look').length, 0);
+  const { ok, findings } = buildEvidence(run, null);
+  const looks = findings.reduce((n, f) => n + f.items.filter((i) => i.state === 'look').length, 0);
   const stage: Stage = {
     tool,
     name,

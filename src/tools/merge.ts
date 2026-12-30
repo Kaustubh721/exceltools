@@ -12,9 +12,11 @@ import { buildBook, buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
 import { passOn } from '../ui/passon';
 import { overlapNote } from '../ui/overlap';
+import { dataNotes } from '../ui/datanotes';
+import { leaveOut, leftOutStep } from '../core/leftout';
 import type { Run } from '../core/evidence';
 import { fileReleased, isFrom, isSameFile, openFile, onLeave } from '../core/workspace';
-import { mergeStack, type NamedSheet } from '../core/transform';
+import { mergeStack, sourceHeaders, stackColumns, type NamedSheet } from '../core/transform';
 import type { ExportFormat, SheetData } from '../core/types';
 
 const PREVIEW_ROWS = 2000;
@@ -28,12 +30,14 @@ const STACK_FORMATS: { value: ExportFormat; label: string }[] = [
 let loaded: NamedSheet[] = [];
 let mode: 'stack' | 'sheets' = 'stack';
 let addSource = true;
+let noTotals = false;
 
 export function mountMerge(root: HTMLElement): void {
   loaded = [];
   onLeave(() => (loaded = []));
   mode = 'stack';
   addSource = true;
+  noTotals = false;
   root.innerHTML = `
     <div class="tool-body">
       <div id="dz"></div>
@@ -65,7 +69,7 @@ async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
       if (wb.sheets.length && !fresh.length) toast(`"${file.name}" is already in the list, so it was not added again.`, 'info', 5000);
       fresh.forEach((sheet) => {
         const source = wb.sheets.length > 1 ? `${file.name}#${sheet.name}` : file.name;
-        loaded.push({ source, sheet });
+        loaded.push({ source, file: file.name, sheet });
       });
     } catch (e) {
       toast(`Skipped "${file.name}": ${msg(e)}`, 'error', 7000);
@@ -134,7 +138,7 @@ function renderOptions(root: HTMLElement): void {
       addSource = srcToggle.checked;
       renderPreview(root);
     });
-    const srcLabel = el('label', { class: 'checkbox' }, [srcToggle, el('span', {}, ['Add "Source" column'])]);
+    const srcLabel = el('label', { class: 'checkbox' }, [srcToggle, el('span', {}, ['Add source file, sheet and row'])]);
     controls.append(wrap, srcLabel);
   }
 
@@ -157,29 +161,47 @@ function renderPreview(root: HTMLElement): void {
 
   if (mode === 'stack') {
     host.append(...overlapNote(loaded.map((ns) => ({ label: ns.source, sheet: ns.sheet }))));
-    const merged = mergeStack(loaded, addSource);
+    host.append(...dataNotes(loaded.map((ns) => ({ label: ns.source, sheet: ns.sheet })), {
+      leave: noTotals,
+      onChange: (leave) => {
+        noTotals = leave;
+        renderPreview(root);
+      },
+    }));
+    const merged = stacked();
     host.append(el('div', { class: 'sheet-meta' }, [
       `Preview — ${merged.headers.length} columns · ${merged.totalRows.toLocaleString()} rows` +
         (merged.totalRows > PREVIEW_ROWS ? ` (showing first ${PREVIEW_ROWS.toLocaleString()})` : ''),
     ]));
     host.append(createDataGrid(limit(merged), { formatted: true }));
   } else {
+    host.append(...dataNotes(loaded.map((ns) => ({ label: ns.source, sheet: ns.sheet }))));
     host.append(el('div', { class: 'sheet-meta' }, [
       `Will produce one .xlsx with ${loaded.length} sheet(s).`,
     ]));
   }
 }
 
+/** The rows to stack: all of them, or all but the totals. */
+const kept = () => leaveOut(loaded.map((ns) => ns.sheet), noTotals);
+const sourceColumns = () => (addSource ? 'rows' : false);
+const stacked = (): SheetData => mergeStack(kept().sheets.map((sheet, i) => ({ ...loaded[i], sheet })), sourceColumns());
+
 const mergedSheets = (): SheetData[] =>
-  mode === 'stack' ? [mergeStack(loaded, addSource)] : loaded.map((ns, i) => ({ ...ns.sheet, name: sheetName(ns.source, i) }));
+  mode === 'stack' ? [stacked()] : loaded.map((ns, i) => ({ ...ns.sheet, name: sheetName(ns.source, i) }));
 
 function recordOf(results: SheetData[]): Run {
+  const { removed, findings } = mode === 'stack' ? kept() : { removed: [], findings: [] };
   return {
     inputs: loaded.map((ns) => ns.sheet),
     results,
+    removed,
+    findings,
+    added: mode === 'stack' ? sourceHeaders(sourceColumns(), stackColumns(loaded).headers) : [],
     steps: [
+      ...leftOutStep(removed),
       mode === 'stack'
-        ? `Stacked ${loaded.length} sheet(s) into one, matching columns by name${addSource ? ', with a Source column' : ''}`
+        ? `Stacked ${loaded.length} sheet(s) into one, matching columns by name${addSource ? ', with the source file, sheet and row' : ''}`
         : `Put ${loaded.length} sheet(s) into one workbook, a tab each`,
     ],
   };

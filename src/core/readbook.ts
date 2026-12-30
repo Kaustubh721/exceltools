@@ -6,6 +6,7 @@ import { isStyledWorkbook } from './styled';
 import { serialToIso } from './dates';
 import { textCell } from './textcell';
 import { headerNames } from './header';
+import { errorText } from './errors';
 import type { SheetData, SheetOrigin, Workbook, TableDef, CellValue } from './types';
 
 export function parseWorkbook(buffer: ArrayBuffer, fileName: string, fileSize: number, previewRows?: number): Workbook {
@@ -77,7 +78,10 @@ function settleCells(ws: XLSX.WorkSheet, asText: boolean, date1904: boolean): vo
   for (const ref in ws) {
     if (ref[0] === '!') continue;
     const cell = ws[ref] as XLSX.CellObject;
-    if (asText) {
+    if (cell.t === 'e') {
+      cell.v = errorText(cell);
+      cell.t = 's';
+    } else if (asText) {
       if (cell.t !== 's') continue;
       const v = textCell(String(cell.v));
       if (typeof v !== 'string') cell.t = typeof v === 'number' ? 'n' : 'b';
@@ -107,7 +111,7 @@ function rowNumbers(ws: XLSX.WorkSheet, name: string, parsed: number): number[] 
 /**
  * Which sheet row each parsed row came from. sheet_to_json skips blank rows
  * without saying which, so the row numbers are recovered from the cells: a row
- * is kept when any cell in it has a value (errors do not count). If the tally
+ * is kept when any cell in it has a value. If the tally
  * disagrees with what was parsed the mapping is not trusted, and the export
  * falls back to values rather than risk dressing one row in another's data.
  */
@@ -118,7 +122,7 @@ function originOf(ws: XLSX.WorkSheet, sheetName: string, parsed: number, preview
   for (const ref in ws) {
     if (ref[0] === '!') continue;
     const cell = ws[ref] as XLSX.CellObject;
-    if (cell.v !== undefined && cell.v !== null && cell.t !== 'e' && cell.t !== 'z') {
+    if (cell.v !== undefined && cell.v !== null && cell.t !== 'z') {
       const { r, c } = XLSX.utils.decode_cell(ref);
       if (r >= used.s.r && r <= used.e.r && c >= used.s.c && c <= used.e.c) present.add(r + 1);
     }

@@ -1,11 +1,14 @@
 // Pure data transforms shared by the Merge, Split, and Compare tools. No
 // SheetJS here — these operate on already-parsed SheetData, so they stay fast,
 // testable, and free of the heavy parser bundle.
+import { isError } from './errors';
 import { numberFromText, looksNumericButUnparsed } from './numtext';
 import type { SheetData, CellValue } from './types';
 
 export interface NamedSheet {
   source: string; // file or sheet label, used for provenance
+  /** The file alone, where the label also names the sheet. */
+  file?: string;
   sheet: SheetData;
 }
 
@@ -38,24 +41,44 @@ export function columnLabels(headers: string[]): string[] {
 /**
  * Stack multiple sheets into one, aligning columns by header NAME (not
  * position). Columns absent from a given sheet are filled with null, and repeated
- * names are kept apart (see stackColumns). Optionally
- * prepends a "Source" column recording which input each row came from.
+ * names are kept apart (see stackColumns). Optionally prepends columns
+ * recording where each row came from.
  */
-export function mergeStack(inputs: NamedSheet[], addSource: boolean): SheetData {
+export function mergeStack(inputs: NamedSheet[], addSource: SourceColumns): SheetData {
   const { headers: headerOrder, colIndex } = stackColumns(inputs);
-  const headers = addSource ? ['Source', ...headerOrder] : [...headerOrder];
+  const headers = [...sourceHeaders(addSource, headerOrder), ...headerOrder];
   const rows: CellValue[][] = [];
 
-  inputs.forEach(({ source, sheet }, i) => {
-    for (const r of sheet.rows) {
-      const out: CellValue[] = addSource ? [source] : [];
+  inputs.forEach((input, i) => {
+    const { sheet } = input;
+    const lead = sourceValues(addSource, input);
+    sheet.rows.forEach((r, n) => {
+      const out: CellValue[] = [...lead];
+      if (addSource === 'rows') out.push(sheet.fileRows?.[n] ?? null);
       for (const ci of colIndex[i]) out.push(ci === -1 ? null : r[ci] ?? null);
       rows.push(out);
-    }
+    });
   });
 
   return { name: 'Merged', headers, rows, totalRows: rows.length, stack: { inputs, addSource } };
 }
+
+/** One "Source" column, or with 'rows' three: the file, the sheet and the row in it. */
+export type SourceColumns = boolean | 'rows';
+
+/** Their names, clear of any the files use themselves, as a merged file does. */
+export function sourceHeaders(add: SourceColumns, taken: string[]): string[] {
+  if (add !== 'rows') return add ? ['Source'] : [];
+  return ['Source', 'Source Sheet', 'Source Row'].map((name) => {
+    let free = name;
+    for (let n = 2; taken.includes(free); n++) free = `${name} (${n})`;
+    return free;
+  });
+}
+
+/** What they say of every row of one input. The row number comes after these. */
+export const sourceValues = (add: SourceColumns, { source, file, sheet }: NamedSheet): string[] =>
+  add === 'rows' ? [file ?? source, sheet.name] : add ? [source] : [];
 
 /**
  * The union of the inputs' headers, and where each input keeps each of them
@@ -544,7 +567,7 @@ export function cleanSheet(sheet: SheetData, opts: CleanOptions): CleanResult {
   const unconvertedSamples: string[] = [];
 
   const transformCell = (v: CellValue): CellValue => {
-    if (typeof v !== 'string') return v;
+    if (typeof v !== 'string' || isError(v)) return v;
     let s = v;
     if (opts.trim) s = s.trim();
     if (opts.collapseSpaces) s = s.replace(/\s+/g, ' ');
@@ -615,7 +638,7 @@ export function cleanSheet(sheet: SheetData, opts: CleanOptions): CleanResult {
   return {
     // A stack's cells live in several files, so edits on top of one cannot be
     // traced back; clean the inputs first (as recipes do) to keep formatting.
-    sheet: { ...sheet, headers, rows, totalRows: rows.length, stack: undefined, ...(origin && { origin }) },
+    sheet: { ...sheet, headers, rows, totalRows: rows.length, stack: undefined, ...(origin && { origin }), ...(sheet.fileRows && { fileRows: kept.map((i) => sheet.fileRows![i]) }) },
     cellsChanged,
     rowsRemoved,
     colsRemoved,

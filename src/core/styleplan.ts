@@ -2,7 +2,7 @@
 // file rather than by value. The tools decide *which* rows go where using plain
 // SheetData; these plans carry that decision to the worker, which copies the
 // matching cells, styles and layout out of the source .xlsx (core/styled.ts).
-import { stackColumns, pickRows, type NamedSheet } from './transform';
+import { stackColumns, sourceHeaders, sourceValues, pickRows, type NamedSheet, type SourceColumns } from './transform';
 import type { SheetData, CellValue, SheetOrigin, StackOrigin } from './types';
 
 /** One sheet of a formatted output workbook. */
@@ -22,10 +22,13 @@ export type SheetPlan =
       edits?: SheetOrigin['edits'];
     }
   /** Rows of several sheets under one header row. */
-  | { kind: 'stack'; name: string; headers: string[]; lead: boolean; blocks: StackBlock[] };
+  | { kind: 'stack'; name: string; headers: string[]; lead: string[]; blocks: StackBlock[] };
 
 export interface StackBlock {
-  label: string; // value for the "Source" column
+  /** Values for the columns that say where the rows came from. */
+  lead: string[];
+  /** The last of those columns: the row of the file each row was. */
+  fileRows?: (number | null)[];
   /** Source column (0-based, absolute) behind each output column; -1 = none. */
   cols: number[];
   from: { file: File; sheetName: string; headerRow: number; joined?: true; rowNums: number[]; edits?: SheetOrigin['edits'] } | null;
@@ -57,12 +60,12 @@ function stackedInputs({ inputs, picks }: StackOrigin): NamedSheet[] {
   if (!picks) return inputs;
   let start = 0;
   let p = 0;
-  return inputs.map(({ source, sheet }) => {
+  return inputs.map(({ sheet, ...name }) => {
     const end = start + sheet.rows.length;
     const kept: number[] = [];
     while (p < picks.length && picks[p] < end) kept.push(picks[p++] - start);
     start = end;
-    return { source, sheet: pickRows(sheet, kept) };
+    return { ...name, sheet: pickRows(sheet, kept) };
   });
 }
 
@@ -74,19 +77,21 @@ export function planWhole(sheet: SheetData, name = sheet.name): SheetPlan {
 }
 
 /** The formatted counterpart of mergeStack(): same rows, same column order. */
-export function planStack(inputs: NamedSheet[], addSource: boolean): SheetPlan {
+export function planStack(inputs: NamedSheet[], addSource: SourceColumns): SheetPlan {
   const { headers, colIndex } = stackColumns(inputs);
   return {
     kind: 'stack',
     name: 'Merged',
     headers,
-    lead: addSource,
-    blocks: inputs.map(({ source, sheet }, i): StackBlock => {
+    lead: sourceHeaders(addSource, headers),
+    blocks: inputs.map((input, i): StackBlock => {
+      const { sheet } = input;
+      const from = { lead: sourceValues(addSource, input), ...(addSource === 'rows' && { fileRows: sheet.rows.map((_, n) => sheet.fileRows?.[n] ?? null) }) };
       const o = usableOrigin(sheet);
-      if (!o) return { label: source, cols: colIndex[i], from: null, rows: sheet.rows };
+      if (!o) return { ...from, cols: colIndex[i], from: null, rows: sheet.rows };
       const { file, sheetName, headerRow, joined, rowNums, firstCol, cols, edits } = o;
       return {
-        label: source,
+        ...from,
         cols: colIndex[i].map((c) => (c === -1 ? -1 : cols ? cols[c] : c + firstCol)),
         from: { file, sheetName, headerRow, joined, rowNums, edits },
         rows: null,

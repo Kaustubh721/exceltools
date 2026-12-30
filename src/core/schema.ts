@@ -1,6 +1,7 @@
 // What the notebook knows about the tables you registered: column kinds, and
 // the plain-text schema an AI assistant needs to write code against them.
 // Lifted out of the tool UI so both are testable and reusable.
+import { isError } from './errors';
 import type { SheetData, ColumnKind, CellValue } from './types';
 
 const SAMPLE_ROWS = 200;
@@ -9,7 +10,7 @@ const SAMPLE_ROWS = 200;
 export function inferColumnKind(sheet: SheetData, index: number): ColumnKind {
   const decided = sheet.types?.[index];
   if (decided) return decided;
-  const vals = sheet.rows.slice(0, SAMPLE_ROWS).map((r) => r[index]).filter((v) => v !== null && v !== undefined && v !== '');
+  const vals = sheet.rows.slice(0, SAMPLE_ROWS).map((r) => r[index]).filter((v) => v !== null && v !== undefined && v !== '' && !isError(v));
   if (!vals.length) return 'text';
   if (vals.every((v) => typeof v === 'number')) return 'number';
   if (vals.every((v) => typeof v === 'boolean')) return 'boolean';

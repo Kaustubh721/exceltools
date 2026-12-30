@@ -129,8 +129,9 @@ test('Merge: stack rows with Source column', async ({ page }) => {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Merge & download")')]);
   const wb = XLSX.read(await readDownload(dl));
   const rows = XLSX.utils.sheet_to_json<string[]>(wb.Sheets[wb.SheetNames[0]], { header: 1 });
-  expect(rows[0]).toEqual(['Source', 'ID', 'Name', 'Amount']);
+  expect(rows[0]).toEqual(['Source', 'Source Sheet', 'Source Row', 'ID', 'Name', 'Amount']);
   expect(rows).toHaveLength(5); // header + 4 data rows
+  expect(rows[3].slice(0, 3)).toEqual(['feb.xlsx', 'Sheet1', 2]);
 });
 
 test('Split: by column value → zip of parts', async ({ page }) => {
@@ -392,12 +393,12 @@ test('GSTR-2B: headings in two rows give one set of names, in the app and in the
   await dropXlsx(page, '.dropzone', 'april.xlsx', gstr('A1'));
   await dropXlsx(page, '.dropzone', 'may.xlsx', gstr('M1'));
   await expect(page.locator('.file-row')).toHaveCount(2);
-  await expect(page.locator('.grid-header .grid-cell')).toHaveText(['#', 'Source', 'GSTIN of supplier', 'Invoice number', 'Invoice Date', 'Taxable Value', 'Central Tax', 'State Tax']);
-  expect((await gridRows(page, '#content')).map((r) => r[5])).toEqual(['1,000.00', '2,000.50', '1,000.00', '2,000.50']);
+  await expect(page.locator('.grid-header .grid-cell')).toHaveText(['#', 'Source', 'Source Sheet', 'Source Row', 'GSTIN of supplier', 'Invoice number', 'Invoice Date', 'Taxable Value', 'Central Tax', 'State Tax']);
+  expect((await gridRows(page, '#content')).map((r) => r[7])).toEqual(['1,000.00', '2,000.50', '1,000.00', '2,000.50']);
   const [file] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Merge & download")')]);
   const book = XLSX.read(await readFile((await file.path())!));
   const out = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]], { header: 1 });
-  expect(out[0]).toEqual(['Source', 'GSTIN of supplier', 'Invoice number', 'Invoice Date', 'Taxable Value', 'Central Tax', 'State Tax']);
+  expect(out[0]).toEqual(['Source', 'Source Sheet', 'Source Row', 'GSTIN of supplier', 'Invoice number', 'Invoice Date', 'Taxable Value', 'Central Tax', 'State Tax']);
   expect(out).toHaveLength(5);
-  expect(out[2][4]).toBe(2000.5);
+  expect(out[2][6]).toBe(2000.5);
 });

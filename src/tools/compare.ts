@@ -9,6 +9,7 @@ import { headerField } from '../ui/headerpick';
 import { buildSheet } from '../ui/deliver';
 import { handOver } from '../ui/checks';
 import { passOn } from '../ui/passon';
+import { dataNotes } from '../ui/datanotes';
 import type { Run } from '../core/evidence';
 import { openFile, onLeave } from '../core/workspace';
 import { columnLabels, diffSheets, type DiffOptions, type DiffResult } from '../core/transform';
@@ -157,6 +158,7 @@ function renderConfig(root: HTMLElement): void {
 
   host.append(
     el('div', { class: 'config-bar' }, pickers),
+    ...dataNotes((['A', 'B'] as const).map((s) => ({ label: `File ${s}`, sheet: sheetOf(s) }))),
     el('div', { class: 'options-panel' }, [
       el('div', { class: 'key-block' }, [keyHost, more]),
       el('div', { class: 'compare-rules' }, [

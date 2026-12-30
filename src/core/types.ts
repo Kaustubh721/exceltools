@@ -35,8 +35,8 @@ export interface SourceFile {
 }
 
 export interface StackOrigin {
-  inputs: { source: string; sheet: SheetData }[];
-  addSource: boolean;
+  inputs: { source: string; file?: string; sheet: SheetData }[];
+  addSource: boolean | 'rows';
   picks?: number[]; // indexes into the full stack, ascending; absent = all
 }
 
