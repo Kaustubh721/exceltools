@@ -11,6 +11,8 @@ export interface ToolDef {
   icon: string; // emoji / glyph
   tier: Tier;
   status: 'ready' | 'planned';
+  /** What to do, in a few words each, shown until the tool has a file. */
+  steps: string[];
   /** Short numbered steps shown in the tool's "How this works" panel. */
   help?: string[];
   /** Optional single clarifying note under the steps. */
@@ -27,6 +29,7 @@ export const TOOLS: ToolDef[] = [
     icon: '⇄',
     tier: 'light',
     status: 'ready',
+    steps: ['Choose a file', 'Pick the sheet and the new format', 'Download'],
     help: [
       'Add a spreadsheet and pick the sheet to convert.',
       'Choose an output format: CSV, TSV, JSON, Markdown, HTML or Excel.',
@@ -42,6 +45,7 @@ export const TOOLS: ToolDef[] = [
     icon: '📄',
     tier: 'light',
     status: 'ready',
+    steps: ['Choose a PDF', 'Untick the tables you do not want', 'Download them as Excel or CSV'],
     help: [
       'Add one or more PDFs. Password-protected files (most bank statements) prompt for the password, which is used to open the file and never stored.',
       'Every table found is listed with its page, column count and row count. Untick anything that is not wanted — a page header or a totals block often reads as a table.',
@@ -58,6 +62,7 @@ export const TOOLS: ToolDef[] = [
     icon: '⧉',
     tier: 'light',
     status: 'ready',
+    steps: ['Choose two or more files', 'Stack the rows, or keep separate sheets', 'Download one file'],
     help: [
       'Add two or more files; every sheet is listed below.',
       'Stack rows to append them into one sheet, or keep each as a separate sheet.',
@@ -73,6 +78,7 @@ export const TOOLS: ToolDef[] = [
     icon: '✂',
     tier: 'light',
     status: 'ready',
+    steps: ['Choose a file', 'Pick the column to split by', 'Download the parts'],
     help: [
       'Add a file and pick the sheet.',
       "Split by a column's values (one file per value), fixed-size row chunks, or one file per sheet.",
@@ -91,6 +97,7 @@ export const TOOLS: ToolDef[] = [
     icon: '⇌',
     tier: 'light',
     status: 'ready',
+    steps: ['Choose File A and File B', 'Pick the column that matches their rows', 'See what changed'],
     help: [
       'Add File A (baseline) and File B (compared).',
       'Pick the key column in each file. Rows are matched on its value. If one column does not identify a row, add another, such as a line number.',
@@ -107,6 +114,7 @@ export const TOOLS: ToolDef[] = [
     icon: '🧹',
     tier: 'light',
     status: 'ready',
+    steps: ['Choose a file', 'Tick the fixes you want', 'Check the preview, then download'],
     help: [
       'Add a file and choose which fixes to apply.',
       'Trim and case options normalise text; numbers-from-text turns figures stored as text into real numbers — Indian grouping ("1,00,000"), accounting negatives ("(1,000)"), ERP trailing minus ("1000-") and currency marks ("₹500"). Anything ambiguous is left alone and counted, because a figure left as text is silently missing from every total.',
@@ -122,6 +130,7 @@ export const TOOLS: ToolDef[] = [
     icon: '🔁',
     tier: 'light',
     status: 'ready',
+    steps: ['Choose a file', 'Tick the columns that make a duplicate', 'Check what was removed, then download'],
     help: [
       'Add a file and tick the columns that define a duplicate (leave all unticked for exact whole-row matches).',
       'Choose whether to keep the first or last occurrence.',
@@ -137,6 +146,7 @@ export const TOOLS: ToolDef[] = [
     icon: '↻',
     tier: 'light',
     status: 'ready',
+    steps: ['Choose the files', 'Switch on the steps you need', 'Run it, and save it for next month'],
     help: [
       'Add the files for one month. Untick any sheet that is not wanted.',
       'Switch on the steps you need: clean, remove duplicates, split. They always run in the order shown.',
@@ -153,6 +163,7 @@ export const TOOLS: ToolDef[] = [
     icon: '🔎',
     tier: 'intermediate',
     status: 'ready',
+    steps: ['Choose a file', 'Register its sheets as tables', 'Write SQL and run it'],
     help: [
       'Add one or more files — each sheet becomes a table (names are shown above the editor).',
       'Select a table on the left to open it. You see a line for each column with its blanks, unique values, range and total, and you can rename it, change its type, or add cleaning steps, such as removing total rows or replacing "N/A". Your file is not changed, and each step shows what it did.',
@@ -172,6 +183,7 @@ export const TOOLS: ToolDef[] = [
     icon: '🐍',
     tier: 'intermediate',
     status: 'ready',
+    steps: ['Choose a file', 'Register its sheets as tables', 'Write Python and run it'],
     help: [
       'Add files, untick or rename what you want, then Register. Each sheet becomes a table called df_<name> — the first run starts Python, which takes a few seconds once.',
       'Each cell runs on its own — Shift+Enter runs it and moves on; the last line of a cell is displayed, and print() output and charts appear underneath. Cells remember each other, so build one step at a time. Run all starts again from your files as loaded, so running it twice gives the same answer.',
@@ -191,6 +203,7 @@ export const TOOLS: ToolDef[] = [
     icon: '📊',
     tier: 'intermediate',
     status: 'ready',
+    steps: ['Choose a file', 'Tick the columns to group by', 'Pick what to add up, then build'],
     help: [
       'Add a file, then tick one or more Group by columns.',
       'Choose a value column and an aggregation (Sum, Average, Count, …).',

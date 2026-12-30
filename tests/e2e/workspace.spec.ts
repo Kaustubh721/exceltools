@@ -11,32 +11,39 @@ test.setTimeout(120_000);
 const BILLS = xlsxBase64([['Party', 'Amount'], ['Acme', 10], ['Beta', 20]]);
 const go = async (page: Page, tool: string): Promise<void> => {
   await page.goto(`/#/tool/${tool}`);
-  await page.waitForSelector('.dropzone');
+  await page.waitForSelector('.dropzone, .workbook-bar'); // Convert puts the file in place of the box
 };
 const added = (page: Page) => page.locator('.dz-file');
 const add = async (page: Page, name = 'bills.xlsx', b64 = BILLS): Promise<void> => {
-  const n = await added(page).count();
+  const n = Number(/\d+/.exec((await page.textContent('#filesbtn'))!)?.[0] ?? 0);
   await dropXlsx(page, '.dropzone', name, b64);
   await expect(page.locator('#filesbtn')).toHaveText(`Files (${n + 1})`);
 };
 
-test('a file added in one tool is one click away in the others', async ({ page }) => {
+test('the only file added opens by itself in the next tool', async ({ page }) => {
   await go(page, 'clean');
   await expect(page.locator('.dz-loaded')).toBeHidden();
+  await expect(page.locator('.first-steps')).toBeVisible();
   await add(page);
+  await expect(page.locator('.first-steps')).toBeHidden();
 
   await go(page, 'convert');
-  await expect(added(page)).toHaveText(/bills\.xlsx\s*2 rows/);
+  await expect(page.locator('.workbook-bar')).toContainText('bills.xlsx');
+  // Asking for another file is not answered with the same one.
+  await page.click('button:has-text("Open another")');
+  await expect(added(page)).toHaveText(/bills\.xlsx\s*2 rows\s*Open/);
+  await expect(page.locator('.workbook-bar')).toHaveCount(0);
   await added(page).click();
   await expect(page.locator('.workbook-bar')).toContainText('bills.xlsx');
 
   for (const tool of ['split', 'dedupe', 'merge', 'recipe']) {
     await go(page, tool);
-    await added(page).click();
     await expect(page.locator('.header-pick').first(), tool).toBeVisible();
+    await expect(added(page), `${tool} offers a file it has open`).toHaveCount(0);
+    await expect(page.locator('.first-steps'), tool).toBeHidden();
   }
   await go(page, 'compare');
-  await page.locator('#dzA .dz-file').click();
+  await expect(page.locator('#dzA .slot-loaded')).toContainText('bills.xlsx');
   await page.locator('#dzB .dz-file').click();
   await expect(page.locator('#config')).toContainText('Key in A');
 
@@ -52,7 +59,6 @@ test('Query and Pivot use the file, and Pivot leaves the tables of Query alone',
   await page.waitForSelector('.schema-block');
 
   await go(page, 'pivot');
-  await added(page).click();
   await page.locator('.checkbox-list input').first().check({ timeout: 60_000 });
   await page.locator('#config select').nth(-2).selectOption('Amount');
   await page.click('button:has-text("Build pivot")');
@@ -64,11 +70,29 @@ test('Query and Pivot use the file, and Pivot leaves the tables of Query alone',
   expect((await gridRows(page))[0].at(-1)).toBe('30');
 });
 
+test('Query sets the file out once, and can be told no', async ({ page }) => {
+  await go(page, 'clean');
+  await add(page);
+  await go(page, 'query');
+  await expect(page.locator('.sheet-stage-row input.col-name')).toHaveCount(1);
+  // Left and come back to, it is not set out a second time.
+  await page.goto('/#/privacy');
+  await go(page, 'query');
+  await page.waitForTimeout(500);
+  await expect(page.locator('.sheet-stage-row input.col-name')).toHaveCount(1);
+  await page.click('button:has-text("Discard these files")');
+  await page.waitForTimeout(500);
+  await expect(page.locator('#setup')).toBeEmpty();
+  await expect(page.locator('.first-steps')).toBeVisible();
+  await added(page).click();
+  await page.click('button:has-text("Register")');
+  await page.waitForSelector('.schema-block');
+});
+
 test('Python takes a file added elsewhere', async ({ page }) => {
   await go(page, 'clean');
   await add(page);
   await go(page, 'python');
-  await added(page).click();
   await page.click('button:has-text("Register")');
   await page.waitForSelector('.schema-block', { timeout: 100_000 });
   await expect(page.locator('.schema-block')).toContainText('Bills');
@@ -81,9 +105,11 @@ test('several files go in together, and none of them twice', async ({ page }) =>
   await page.goto('/#/'); // without the #, the page would reload and forget them
   await go(page, 'merge');
   await expect(page.locator('#preview')).toBeEmpty();
-  await page.click('button:has-text("Use all 2")');
+  await expect(page.locator('.dz-loaded-label')).toHaveText('Choose a file to use here:');
+  await page.click('button:has-text("Open all 2")');
   await expect(page.locator('#preview .sheet-meta')).toContainText('3 rows');
-  await added(page).first().click();
+  await expect(added(page)).toHaveCount(0);
+  await dropXlsx(page, '.dropzone', 'april.xlsx', BILLS);
   await expect(page.locator('.toast', { hasText: 'already in the list' })).toBeVisible();
   await expect(page.locator('#preview .sheet-meta')).toContainText('3 rows');
   // A tab taken out of the list can be put back.
@@ -98,9 +124,9 @@ test('a header row chosen in one tool holds in the next', async ({ page }) => {
   await add(page, 'report.xlsx', xlsxSheets([{ name: 'S', aoa: [['Code', 'Name', 'Total'], ['Party', 'City', 'Amount'], ['Acme', 'Pune', 10]] }]));
   await page.selectOption('.header-pick', '1');
   await go(page, 'split');
-  await added(page).click();
   await expect(page.locator('.header-pick')).toHaveValue('1');
-  await expect(added(page)).toContainText('1 row');
+  await page.click('#filesbtn');
+  await expect(page.locator('.files-row')).toContainText('1 row');
 });
 
 test('files can be added and removed from the bar at the top', async ({ page }) => {
@@ -120,7 +146,7 @@ test('files can be added and removed from the bar at the top', async ({ page }) 
   await expect(page.locator('#filespop')).toBeHidden();
 
   await go(page, 'clean');
-  await expect(added(page)).toHaveText(/b\.csv/);
+  await expect(page.locator('.wb-name')).toHaveText('b.csv');
   await add(page);
   await page.click('#filesbtn');
   await page.click('button:has-text("Remove all")');
@@ -144,18 +170,18 @@ test('says so when the file has changed on the computer since', async ({ page })
     };
     await go(page, 'clean');
     await pick();
-    await expect(added(page)).toHaveText(/2 rows/);
+    await expect(page.locator('.wb-name')).toHaveText('bills.xlsx');
     await page.waitForTimeout(1100); // file times can be to the second
     await writeFile(path, Buffer.from(xlsxBase64([['Party', 'Amount'], ['Acme', 99]]), 'base64'));
 
     await go(page, 'convert');
-    await added(page).click();
     await expect(page.locator('.toast', { hasText: 'You are using the older version' })).toBeVisible();
     expect((await gridRows(page, '#content')).length).toBe(2);
 
     await go(page, 'clean');
     await pick();
-    await expect(added(page)).toHaveText([/bills\.xlsx\s*1 row/]); // one entry, the new one
+    await expect(page.locator('#config')).toContainText('(1 rows)');
+    await expect(page.locator('#filesbtn')).toHaveText('Files (1)'); // one entry, the new one
     await page.click('button:has-text("Clean & preview")');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download cleaned")')]);
     const book = XLSX.read(await readFile((await dl.path())!));
@@ -175,6 +201,17 @@ test('a tool left while it was reading does not draw over the next one', async (
   await expect(page.locator('#datapanel')).toBeHidden();
   await expect(page.locator('#config')).toBeEmpty();
   await expect(added(page)).toHaveText(/60,000 rows/);
+});
+
+test('Pivot left while it was loading says nothing', async ({ page }) => {
+  await go(page, 'clean');
+  await add(page);
+  await page.evaluate(() => (location.hash = '#/tool/pivot'));
+  await page.waitForSelector('#config .loading');
+  await go(page, 'clean');
+  await expect(page.locator('.wb-name')).toHaveText('bills.xlsx');
+  await page.waitForTimeout(3000);
+  await expect(page.locator('.toast', { hasText: 'Could not' })).toHaveCount(0);
 });
 
 test('a removed file is let go of by every tool', async ({ page }) => {
@@ -199,12 +236,10 @@ test('a removed file is let go of by every tool', async ({ page }) => {
       data.items.add(new File([text], 'big.csv'));
       await until('.dropzone');
       document.querySelector('.dropzone')!.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true }));
-      await until('.dz-file');
+      await until('.header-pick');
       for (const t of tools) {
         document.querySelector('#content')!.replaceChildren();
         location.hash = `#/tool/${t}`;
-        await until('.dz-file');
-        document.querySelector<HTMLElement>('.dz-file')!.click();
         await until('.header-pick, #dzA .slot-loaded');
       }
       document.querySelector<HTMLElement>('#filesbtn')!.click();

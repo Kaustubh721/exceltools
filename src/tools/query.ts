@@ -9,7 +9,7 @@ import { el, button, selectField } from '../ui/controls';
 import { createSourceBar } from '../ui/toolchrome';
 import { keepNames, tableSetupCard, type SourceSetup } from '../ui/source-setup';
 import { headerField } from '../ui/headerpick';
-import { isWaiting, openFile } from '../core/workspace';
+import { isFrom, isWaiting, openFile, type OpenFile } from '../core/workspace';
 import { passOn } from '../ui/passon';
 import type { Run } from '../core/evidence';
 import { buildDefaultSpec, pickColumns, typesOf } from '../core/source';
@@ -112,6 +112,8 @@ function renderDropzone(root: HTMLElement, expanded: boolean): void {
         onError: (m) => toast(m, 'error'),
         onWarning: (m) => toast(m, 'warning', 7000),
         onFiles: (files) => addFiles(root, files),
+        isUsed: isStaged,
+        isEmpty: () => !tables.length && !pendingTables.length && !pendingSheets.length,
       }),
     );
     return;
@@ -125,6 +127,9 @@ function renderDropzone(root: HTMLElement, expanded: boolean): void {
     }),
   );
 }
+
+/** Waiting to be registered, so not to be offered again. */
+const isStaged = (f: OpenFile): boolean => pendingSheets.some((p) => isFrom(p.sheet.source, f)) || pendingTables.some((t) => isFrom(t.source, f));
 
 async function addFiles(root: HTMLElement, files: File[]): Promise<void> {
   leaveTableView();
@@ -240,6 +245,22 @@ function renderSetup(root: HTMLElement): void {
     else toast('Tables registered.', 'success', 3000);
   });
 
+  // A file can arrive here by itself, so there has to be a way to say no to it.
+  const discardBtn = button(
+    'Discard these files',
+    () => {
+      pendingTables = [];
+      pendingSheets = [];
+      matchPending();
+      renderSetup(root);
+      renderWork(root);
+      renderDropzone(root, !tables.length);
+      if (!tables.length) root.querySelector<HTMLElement>('#editor')!.innerHTML = '';
+      toast('Discarded. Nothing was registered.', 'info', 3500);
+    },
+    'btn-ghost',
+  );
+
   const children: (Node | string)[] = [
     el('div', { class: 'file-list-head' }, ['Choose tables to register — untick to skip, rename as needed']),
   ];
@@ -259,7 +280,7 @@ function renderSetup(root: HTMLElement): void {
     );
   }
   if (setups.length) children.push(el('div', { class: 'setup-cards' }, setups.map((s) => s.el)));
-  children.push(el('div', { class: 'config-bar' }, [registerBtn]));
+  children.push(el('div', { class: 'config-bar' }, [registerBtn, discardBtn]));
   host.append(...children);
 }
 

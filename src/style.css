@@ -323,14 +323,20 @@ html, body { overflow: hidden; }
 .dropzone-privacy { display: inline-flex; align-items: center; gap: 9px; color: var(--rgy-green-deep); font: 500 16px var(--rgy-font-body); text-align: right; }
 .dropzone-privacy::before { content: ""; width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--rgy-green); }
 /* Files already added in another tool. */
-.dz-loaded { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; padding: 3px; max-height: 130px; overflow-y: auto; }
+.dz-loaded { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; padding: 3px; max-height: 210px; overflow-y: auto; }
 .dz-loaded[hidden] { display: none; }
 .dz-loaded-label { color: var(--rgy-ink-faint); font-size: 14px; }
-.dz-file { display: inline-flex; align-items: baseline; gap: 8px; max-width: 340px; padding: 5px 12px; border: 1px solid var(--rgy-input); border-radius: 7px; background: var(--rgy-panel); color: var(--rgy-ink); font: 500 14px var(--rgy-font-body); cursor: pointer; }
+.dz-file { display: inline-flex; align-items: center; gap: 8px; max-width: min(420px, 100%); padding: 5px 6px 5px 12px; border: 1px solid var(--rgy-input); border-radius: 7px; background: var(--rgy-panel); color: var(--rgy-ink); font: 500 14px var(--rgy-font-body); cursor: pointer; }
 .dz-file:hover { border-color: var(--rgy-green); color: var(--rgy-green); }
+.dz-file-go { flex: none; margin-left: 4px; padding: 3px 12px; border-radius: 5px; background: var(--rgy-green); color: var(--rgy-panel); font: 500 13px var(--rgy-font-body); }
 .dz-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dz-file-meta { flex: none; color: var(--rgy-ink-faint); font: 400 13px var(--rgy-font-body); }
 .dz-file.is-result { border-left: 3px solid var(--rgy-green); }
+/* What to do in a tool that has no file yet. */
+.first-steps { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 26px 3px 20px; padding: 0; list-style: none; counter-reset: step; color: var(--rgy-ink-soft); font-size: 15px; }
+.first-steps[hidden] { display: none; }
+.first-steps li { display: flex; align-items: center; gap: 10px; counter-increment: step; }
+.first-steps li::before { content: counter(step); display: grid; place-items: center; flex: none; width: 26px; height: 26px; border: 1px solid var(--rgy-input); border-radius: 50%; color: var(--rgy-green); font: 500 13px var(--rgy-font-mono); }
 .dz-loaded .btn-ghost { min-height: 32px; padding: 5px 14px; }
 /* Once something is loaded, the results are the subject and the drop target is
    not; it stays available but stops owning the top of the screen. */

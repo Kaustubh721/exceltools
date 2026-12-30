@@ -38,7 +38,7 @@ async function gotoTool(page: Page, id: 'python' | 'convert', ready?: string): P
   await page.evaluate((tool) => {
     location.hash = `#/tool/${tool}`;
   }, id);
-  await page.waitForSelector(ready ?? (id === 'python' ? '.nb-toolbar' : '.dropzone'), { state: 'visible' });
+  await page.waitForSelector(ready ?? (id === 'python' ? '.nb-toolbar' : '.dropzone, .workbook-bar'), { state: 'visible' });
 }
 
 /** Result grids group digits in the viewer's locale, which CI need not share. */
@@ -197,6 +197,35 @@ test('notebook: a restored draft says which tables it needs and fills the name i
   await expect(page.locator('.stage-expects')).toContainText('payroll');
   // Pre-filled, so the restored code refers to a table that actually exists.
   await expect(page.locator('.sheet-stage-row input.col-name')).toHaveValue('payroll');
+});
+
+test('notebook: a file that opens by itself does not hide saved work, and takes its names', async ({ page }) => {
+  await page.goto('/#/tool/clean');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/#/tool/python');
+  await dropXlsx(page, '.dropzone', 'staff.xlsx', STAFF);
+  await page.fill('.sheet-stage-row input.col-name', 'payroll');
+  await page.click('button:has-text("Register")');
+  await page.waitForSelector('.schema-block', { timeout: 150_000 });
+  await setCell(page, 0, 'len(tables["payroll"])');
+  await page.waitForFunction(() => localStorage.getItem('exceltools.notebook.draft.v1')?.includes('payroll'));
+  await page.reload();
+  await page.waitForSelector('.nb-restore');
+
+  await page.evaluate(() => (location.hash = '#/tool/clean'));
+  await page.waitForSelector('.dropzone');
+  await dropXlsx(page, '.dropzone', 'staff.xlsx', STAFF);
+  await expect(page.locator('#filesbtn')).toHaveText('Files (1)');
+  for (const _ of [1, 2]) {
+    await gotoTool(page, 'python');
+    await expect(page.locator('.sheet-stage-row input.col-name')).toHaveValue('Staff');
+    await expect(page.locator('.nb-restore')).toBeVisible();
+    await gotoTool(page, 'convert');
+  }
+  await gotoTool(page, 'python');
+  await page.click('button:has-text("Restore it")');
+  await expect(page.locator('.sheet-stage-row input.col-name')).toHaveValue('payroll');
+  await expect(page.locator('.ce-input').first()).toHaveValue('len(tables["payroll"])');
 });
 
 test('notebook: an opened notebook will not run until its steps are acknowledged', async ({ page }) => {
